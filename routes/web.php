@@ -322,6 +322,9 @@ Route::post('/schemes/toggle-status', [AdminController::class, 'toggleSchemeStat
 Route::post('/schemes/delete',        [AdminController::class, 'deleteScheme'])->name('schemes.delete');
 Route::get('/schemes/{id}/detail',    [AdminController::class, 'schemeDetail'])->name('schemes.detail');
 Route::get('/schemes/{id}/payers',    [AdminController::class, 'schemePayers'])->name('schemes.payers');
+Route::get('/schemes/{id}/members/{type}/{memberId}', [AdminController::class, 'schemeMemberDues'])
+    ->whereIn('type', ['registered', 'third-party'])
+    ->name('schemes.member-dues');
 Route::post('/schemes/third-party-member',     [AdminController::class, 'storeThirdPartyMember'])->name('schemes.third-party-member');
 Route::post('/schemes/payers/record-payment',  [AdminController::class, 'recordSchemeDuePayment'])->name('schemes.payers.record-payment');
 
@@ -612,6 +615,9 @@ Route::get('/schemes/{id}/detail', [UnitAdminController::class, 'schemeDetail'])
 Route::put('/schemes/toggle', [UnitAdminController::class, 'toggleSchemeStatus'])->name('schemes.toggle');
 Route::delete('/schemes/delete', [UnitAdminController::class, 'deleteScheme'])->name('schemes.delete');
 Route::get('/schemes/{id}/payers', [UnitAdminController::class, 'schemePayers'])->name('schemes.payers');
+Route::get('/schemes/{id}/members/{type}/{memberId}', [UnitAdminController::class, 'schemeMemberDues'])
+    ->whereIn('type', ['registered', 'third-party'])
+    ->name('schemes.member-dues');
 Route::post('/schemes/third-party-member',    [UnitAdminController::class, 'storeThirdPartyMember'])->name('schemes.third-party-member');
 Route::post('/schemes/payers/record-payment', [UnitAdminController::class, 'recordSchemeDuePayment'])->name('schemes.payers.record-payment');
 

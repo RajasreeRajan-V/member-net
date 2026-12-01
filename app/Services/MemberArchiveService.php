@@ -45,11 +45,14 @@ class MemberArchiveService
             ]);
 
             if ($user) {
-                $user->tokens()->delete();
+                User::safeDeleteUser($user);
             }
 
-            $profile->forceDelete();
-            $user?->forceDelete();
+            try {
+                $profile->forceDelete();
+            } catch (\Throwable $e) {
+                $profile->delete();
+            }
         });
     }
 }

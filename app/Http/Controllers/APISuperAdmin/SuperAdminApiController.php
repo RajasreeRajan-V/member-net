@@ -359,10 +359,12 @@ public function registerMember(Request $request)
     $request->merge(['state_id' => $fixed->id]);
     }
 
+    \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'member');
+
     $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
         'name'         => 'required|string',
-        'email'        => ['nullable', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member'))],
-        'phone'        => 'required|digits:10|unique:users,phone',
+        'email'        => ['nullable', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
+        'phone'        => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
         'dob'          => [
             'required', 'date', 'before:today',
             function ($attribute, $value, $fail) {
@@ -543,10 +545,12 @@ public function registerUnitAdmin(Request $request)
         $request->merge(['state_id' => $fixed->id]);
     }
 
+    \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'unit_admin');
+
     $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
         'name'        => 'required|string',
-        'email'       => ['required', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin'))],
-        'phone'       => 'required|digits:10|unique:users,phone',
+        'email'       => ['required', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin'))],
+        'phone'       => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
         'state_id'    => 'required|exists:states,id',
         'district_id' => 'required|exists:districts,id',
         'unit_id'     => 'required|exists:units,id',
@@ -1118,11 +1122,7 @@ public function deleteUnitAdmin(Request $request)
     try {
         \Illuminate\Support\Facades\DB::transaction(function () use ($unitAdmin, $user) {
             $unitAdmin->delete();
-
-            if ($user) {
-                $user->tokens()->delete(); // log the admin out of every device
-                $user->delete();
-            }
+            \App\Models\User::safeDeleteUser($user);
         });
     } catch (\Throwable $e) {
         \Illuminate\Support\Facades\Log::error('Unit Admin delete failed: ' . $e->getMessage());

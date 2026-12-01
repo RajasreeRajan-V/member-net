@@ -54,14 +54,16 @@ class UnitAdminController extends Controller
     // ─────────────────────────────────
     public function createUnitAdmin(Request $request)
     {
+        User::releaseTrashedCredentials($request->email, $request->phone, 'unit_admin');
+
         $request->validate([
             'name'    => 'required|string',
             'email'   => [
                 'required',
                 'email',
-                Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin')),
+                Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin')),
             ],
-            'phone'   => 'required|digits:10|unique:users,phone',
+            'phone'   => ['required', 'digits:10', Rule::unique('users', 'phone')->withoutTrashed()],
             'unit_id' => 'required|exists:units,id',
         ]);
 
@@ -134,6 +136,7 @@ class UnitAdminController extends Controller
                 'sometimes',
                 'email',
                 Rule::unique('users', 'email')
+                    ->withoutTrashed()
                     ->where(fn($q) => $q->where('role', 'unit_admin'))
                     ->ignore(
                         UnitAdmin::find($request->id)?->user_id
@@ -143,6 +146,7 @@ class UnitAdminController extends Controller
                 'sometimes',
                 'digits:10',
                 Rule::unique('users', 'phone')
+                    ->withoutTrashed()
                     ->ignore(
                         UnitAdmin::find($request->id)?->user_id
                     )
@@ -186,11 +190,8 @@ class UnitAdminController extends Controller
         $unitAdmin = UnitAdmin::find($request->id);
         $user      = User::find($unitAdmin->user_id);
 
-        // Delete unit admin record first
         $unitAdmin->delete();
-
-        // Then delete user account
-        $user->delete();
+        User::safeDeleteUser($user);
 
         return ApiResponse::success(
             null,

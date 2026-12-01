@@ -179,30 +179,15 @@ class DistrictAdminController extends Controller
 
     public function storeUnitAdmin(Request $request)
     {
-        $inputEmail = trim(strtolower($request->email ?? ''));
-        $inputPhone = trim($request->phone ?? '');
-
-        if ($inputEmail) {
-            $conflicting = User::withTrashed()->where('email', $inputEmail)->where('role', 'unit_admin')->first();
-            if ($conflicting && $conflicting->trashed()) {
-                $conflicting->forceDelete();
-            }
-        }
-
-        if ($inputPhone) {
-            $conflictingPhone = User::withTrashed()->where('phone', $inputPhone)->first();
-            if ($conflictingPhone && ($conflictingPhone->trashed() || $conflictingPhone->role === 'district_admin')) {
-                \Illuminate\Support\Facades\DB::table('district_admins')->where('user_id', $conflictingPhone->id)->delete();
-                $conflictingPhone->forceDelete();
-            }
-        }
+        // ── Release any trashed user holding this email or phone ──
+        User::releaseTrashedCredentials($request->email, $request->phone, 'unit_admin');
 
         $districtId = $this->myDistrictId();
 
         $request->validate([
             'name'    => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
-            'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin'))],
-            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', 'unique:users,phone'],
+            'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin'))],
+            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
             'unit_id' => [
                 'required',
                 Rule::exists('units', 'id')->where(fn($q) => $q->where('district_id', $districtId)),
@@ -270,8 +255,8 @@ class DistrictAdminController extends Controller
 
         $request->validate([
             'name'    => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
-            'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin'))->ignore($unitAdmin->user_id)],
-            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', Rule::unique('users', 'phone')->ignore($unitAdmin->user_id)],
+            'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin'))->ignore($unitAdmin->user_id)],
+            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', Rule::unique('users', 'phone')->withoutTrashed()->ignore($unitAdmin->user_id)],
             'unit_id' => [
                 'required',
                 Rule::exists('units', 'id')->where(fn($q) => $q->where('district_id', $districtId)),
@@ -397,17 +382,9 @@ class DistrictAdminController extends Controller
             return back()->with('error', 'This unit admin does not belong to your district.');
         }
 
-        $memberCount = MemberProfile::where('unit_id', $unitAdmin->unit_id)->count();
-        if ($memberCount > 0) {
-            return back()->with('error', "Cannot delete! This unit admin's unit still has {$memberCount} member(s). Reassign or remove them first.");
-        }
-
         $user = User::find($unitAdmin->user_id);
         $unitAdmin->delete();
-        if ($user) {
-            $user->tokens()->delete();
-            $user->forceDelete();
-        }
+        User::safeDeleteUser($user);
 
         return back()->with('success', 'Unit Admin deleted successfully!');
     }
@@ -445,13 +422,16 @@ class DistrictAdminController extends Controller
 
     public function storeMember(Request $request)
     {
+        // ── Release any trashed user holding this email or phone ──
+        User::releaseTrashedCredentials($request->email, $request->phone, 'member');
+
         $districtId = $this->myDistrictId();
         $district   = District::find($districtId);
 
         $request->validate([
             'name'     => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
-            'email'    => ['nullable', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member'))],
-            'phone'    => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', 'unique:users,phone'],
+            'email'    => ['nullable', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
+            'phone'    => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
             'dob'      => ['required', 'date', 'before:today', new MinimumAge(5)],
             'organization' => 'required|string|max:150',
             'address'      => 'required|string|max:500',

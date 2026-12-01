@@ -492,10 +492,12 @@ public function registerMember(Request $request)
 
     $districtId = $districtAdmin->district_id;
 
+    \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'member');
+
     $validator = Validator::make($request->all(), [
         'name'         => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
-        'email'        => ['nullable', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member'))],
-        'phone'        => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', 'unique:users,phone'],
+        'email'        => ['nullable', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
+        'phone'        => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
         'dob'          => [
             'required', 'date', 'before:today',
             function ($attribute, $value, $fail) {
@@ -1005,10 +1007,12 @@ public function registerUnitAdmin(Request $request)
 
     $districtId = (int) $districtAdmin->district_id;
 
+    \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'unit_admin');
+
     $validator = Validator::make($request->all(), [
         'name'    => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
-        'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin'))],
-        'phone'   => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', 'unique:users,phone'],
+        'email'   => ['required', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin'))],
+        'phone'   => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
         'unit_id' => [
             'required',
             Rule::exists('units', 'id')->where(fn($q) => $q->where('district_id', $districtId)),
@@ -1140,11 +1144,7 @@ public function deleteUnitAdmin(Request $request)
     try {
         DB::transaction(function () use ($unitAdmin, $user) {
             $unitAdmin->delete();
-
-            if ($user) {
-                $user->tokens()->delete(); // log the unit admin out of every device
-                $user->delete();
-            }
+            \App\Models\User::safeDeleteUser($user);
         });
     } catch (\Throwable $e) {
         Log::error('District: Unit Admin delete failed: ' . $e->getMessage());

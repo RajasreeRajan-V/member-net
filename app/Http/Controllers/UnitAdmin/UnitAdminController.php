@@ -111,6 +111,9 @@ class UnitAdminController extends Controller
 
     public function storeMember(Request $request)
     {
+        // ── Release any trashed user holding this email or phone ──
+        \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'member');
+
         $request->validate([
             'name'         => 'required|string|max:100',
             'email'        => [
@@ -118,9 +121,9 @@ class UnitAdminController extends Controller
                 'email:rfc,dns',
                 'max:150',
                 'regex:/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/',
-                \Illuminate\Validation\Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member')),
+                \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member')),
             ],
-            'phone'        => 'required|digits:10|unique:users,phone',
+            'phone'        => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
             'dob'          => ['required', 'date', 'before:today', new MinimumAge(5)],
             'organization' => 'required|string',
             'address'      => 'required|string|max:500',
@@ -1179,17 +1182,7 @@ class UnitAdminController extends Controller
 
             try {
                 $profile = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $email, $dob, $unitId, $isFummaMember) {
-                    // Purge soft-deleted conflicting accounts if any
-                    if ($email) {
-                        $conflicting = \App\Models\User::withTrashed()->where('email', $email)->where('role', 'member')->first();
-                        if ($conflicting && $conflicting->trashed()) {
-                            $conflicting->forceDelete();
-                        }
-                    }
-                    $conflictingPhone = \App\Models\User::withTrashed()->where('phone', $data['phone'])->first();
-                    if ($conflictingPhone && $conflictingPhone->trashed()) {
-                        $conflictingPhone->forceDelete();
-                    }
+                    \App\Models\User::releaseTrashedCredentials($email, $data['phone'], 'member');
 
                     $user = \App\Models\User::create([
                         'name'      => $data['name'],
@@ -1811,24 +1804,34 @@ class UnitAdminController extends Controller
     {
         $unitId = $this->myUnitId();
 
+        $schemes = \App\Models\Scheme::where('created_by', Auth::id())
+            ->withCount([
+                'dues as dues_count' => function ($q) use ($unitId) {
+                    $q->where(function ($sq) use ($unitId) {
+                        $sq->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
+                           ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
+                    });
+                },
+                'members as members_count' => function ($q) use ($unitId) {
+                    $q->where('unit_id', $unitId);
+                },
+                'thirdPartyMembers as third_party_members_count' => function ($q) use ($unitId) {
+                    $q->where('unit_id', $unitId);
+                },
+            ])
+            ->latest()
+            ->paginate(20);
+
+        $schemes->getCollection()->each(function ($scheme) use ($unitId) {
+            $scheme->syncAllMemberDues($unitId);
+            $scheme->dues_count = $scheme->dues()->where(function ($sq) use ($unitId) {
+                $sq->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
+                   ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
+            })->count();
+        });
+
         return view('unit-admin.schemes', [
-            'schemes' => \App\Models\Scheme::where('created_by', Auth::id())
-                ->withCount([
-                    'dues as dues_count' => function ($q) use ($unitId) {
-                        $q->where(function ($sq) use ($unitId) {
-                            $sq->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
-                               ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
-                        });
-                    },
-                    'members as members_count' => function ($q) use ($unitId) {
-                        $q->where('unit_id', $unitId);
-                    },
-                    'thirdPartyMembers as third_party_members_count' => function ($q) use ($unitId) {
-                        $q->where('unit_id', $unitId);
-                    },
-                ])
-                ->latest()
-                ->paginate(20),
+            'schemes' => $schemes,
             'allMembers' => \App\Models\MemberProfile::with('user')
                 ->where('unit_id', $unitId)
                 ->where('status', 'APPROVED')
@@ -1958,8 +1961,8 @@ class UnitAdminController extends Controller
         $scheme->members()->sync($validMemberIds);
         $scheme->thirdPartyMembers()->sync($validThirdPartyIds);
 
-        // Generate dues for third-party members
-        $this->generateThirdPartyDues($scheme, $validThirdPartyIds->toArray());
+        // Generate dues for all enrolled members (registered + third-party)
+        $scheme->syncAllMemberDues($unitId);
 
         $totalCount = $validMemberIds->count() + $validThirdPartyIds->count();
         return back()->with('success', "Scheme created successfully! Applied to {$totalCount} member(s) ({$validMemberIds->count()} registered, {$validThirdPartyIds->count()} third-party).");
@@ -2013,38 +2016,11 @@ class UnitAdminController extends Controller
         $scheme->members()->sync($validMemberIds);
         $scheme->thirdPartyMembers()->sync($validThirdPartyIds);
 
-        // Generate dues for third-party members
-        $this->generateThirdPartyDues($scheme, $validThirdPartyIds->toArray());
+        // Generate dues for all enrolled members (registered + third-party)
+        $scheme->syncAllMemberDues($unitId);
 
         $totalCount = $validMemberIds->count() + $validThirdPartyIds->count();
         return back()->with('success', "Scheme updated successfully! Now applies to {$totalCount} member(s).");
-    }
-
-    private function generateThirdPartyDues(\App\Models\Scheme $scheme, array $thirdPartyIds): void
-    {
-        foreach ($thirdPartyIds as $tpId) {
-            for ($m = 0; $m < $scheme->duration_months; $m++) {
-                $dueDate = \Carbon\Carbon::parse($scheme->start_date)->copy()->addMonths($m);
-                $monthYear = $dueDate->format('Y-m');
-
-                $exists = \App\Models\SchemeFeeDue::where('scheme_id', $scheme->id)
-                    ->where('third_party_member_id', $tpId)
-                    ->where('month_year', $monthYear)
-                    ->exists();
-
-                if (!$exists) {
-                    \App\Models\SchemeFeeDue::create([
-                        'scheme_id'             => $scheme->id,
-                        'third_party_member_id' => $tpId,
-                        'member_profile_id'     => null,
-                        'amount'                => $scheme->amount,
-                        'due_date'              => $dueDate->copy()->startOfMonth()->addDays(9),
-                        'status'                => 'DUE',
-                        'month_year'            => $monthYear,
-                    ]);
-                }
-            }
-        }
     }
 
     public function schemeDetail($id)
@@ -2138,17 +2114,48 @@ class UnitAdminController extends Controller
             return redirect()->route('unit-admin.schemes')->with('error', 'Scheme not found!');
         }
 
+        $scheme->syncAllMemberDues($unitId);
+
         $dues = $scheme->dues()
             ->where(function ($q) use ($unitId) {
                 $q->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
                   ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
             })
             ->with(['memberProfile.user', 'memberProfile.unit', 'thirdPartyMember.unit'])
+            ->orderBy('due_date')
+            ->orderBy('id')
             ->get();
 
+        $memberSummaries = \App\Models\Scheme::buildMemberDuesSummary($dues);
+
         return view('unit-admin.scheme-payers', [
-            'scheme' => $scheme,
-            'dues'   => $dues,
+            'scheme'          => $scheme,
+            'dues'            => $dues,
+            'memberSummaries' => $memberSummaries,
+        ]);
+    }
+
+    public function schemeMemberDues($id, string $type, int $memberId)
+    {
+        $unitId = $this->myUnitId();
+
+        $scheme = \App\Models\Scheme::where('created_by', Auth::id())->find($id);
+
+        if (!$scheme) {
+            return redirect()->route('unit-admin.schemes')->with('error', 'Scheme not found!');
+        }
+
+        $detail = $scheme->resolveMemberDuesDetail($type, $memberId, $unitId);
+
+        if (!$detail) {
+            return redirect()->route('unit-admin.schemes.payers', $scheme->id)
+                ->with('error', 'Member not found for this scheme in your unit.');
+        }
+
+        return view('unit-admin.scheme-member-dues', [
+            'scheme'     => $scheme,
+            'memberInfo' => $detail['memberInfo'],
+            'dues'       => $detail['dues'],
         ]);
     }
 

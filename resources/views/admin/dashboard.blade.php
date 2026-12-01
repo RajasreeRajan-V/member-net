@@ -40,17 +40,6 @@
     <div class="sl2">Total Members</div>
   </a>
 
-  <a href="{{ route('admin.members') }}?status=PENDING" class="sc" style="--ca:var(--orange);text-decoration:none;">
-    <div class="st">
-      <div class="si" style="background:rgba(251,146,60,0.15)">
-        <i class="fas fa-clock" style="color:var(--orange)"></i>
-      </div>
-      <span class="str" style="background:rgba(251,146,60,0.15);color:var(--orange);">● Pending</span>
-    </div>
-    <div class="sv">{{ $pendingMembers }}</div>
-    <div class="sl2">Pending Approval</div>
-  </a>
-
   <a href="{{ route('admin.members') }}?status=APPROVED" class="sc" style="--ca:var(--accent);text-decoration:none;">
     <div class="st">
       <div class="si" style="background:rgba(79,142,247,0.15)">

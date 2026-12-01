@@ -46,17 +46,6 @@
     <div class="sl2">Total Members</div>
   </a>
 
-  <a href="{{ route('unit-admin.members') }}?status=PENDING" class="sc" style="--ca:var(--orange);text-decoration:none;">
-    <div class="st">
-      <div class="si" style="background:rgba(251,146,60,0.15)">
-        <i class="fas fa-clock" style="color:var(--orange)"></i>
-      </div>
-      <span class="str" style="background:rgba(251,146,60,0.15);color:var(--orange);">● Pending</span>
-    </div>
-    <div class="sv">{{ $pendingMembers }}</div>
-    <div class="sl2">Pending Approval</div>
-  </a>
-
   <a href="{{ route('unit-admin.members') }}?status=APPROVED" class="sc" style="--ca:var(--accent);text-decoration:none;">
     <div class="st">
       <div class="si" style="background:rgba(79,142,247,0.15)">
@@ -297,7 +286,6 @@
             <tr>
               <th>Member</th>
               <th>Status</th>
-              <th>Action</th>
             </tr>
           </thead>
           <tbody>
@@ -330,30 +318,6 @@
                   <span class="badge brj">REJECTED</span>
                 @else
                   <span class="badge bac">{{ $m->status }}</span>
-                @endif
-              </td>
-              <td>
-                @if($m->status === 'PENDING')
-                  <div class="abr">
-                    <form method="POST" action="{{ route('unit-admin.members.approve') }}" style="display:inline;">
-                      @csrf
-                      <input type="hidden" name="id" value="{{ $m->id }}">
-                      <button type="submit" class="ab app" title="Approve"
-                              onclick="return confirm('Approve {{ addslashes($m->user->name) }}?')">
-                        <i class="fas fa-check"></i>
-                      </button>
-                    </form>
-                    <form method="POST" action="{{ route('unit-admin.members.reject') }}" style="display:inline;">
-                      @csrf
-                      <input type="hidden" name="id" value="{{ $m->id }}">
-                      <button type="submit" class="ab rej" title="Reject"
-                              onclick="return confirm('Reject {{ addslashes($m->user->name) }}?')">
-                        <i class="fas fa-times"></i>
-                      </button>
-                    </form>
-                  </div>
-                @else
-                  <span style="font-size:10px;color:var(--text-dim);">—</span>
                 @endif
               </td>
             </tr>
@@ -410,30 +374,6 @@
   </div>
 
 </div>
-
-{{-- ══ PENDING APPROVAL ALERT (if any) ══ --}}
-@if($pendingMembers > 0)
-<div style="background:rgba(251,146,60,0.08);border:1px solid rgba(251,146,60,0.25);
-            border-radius:10px;padding:14px 18px;margin-bottom:18px;
-            display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
-  <div style="width:36px;height:36px;border-radius:8px;background:rgba(251,146,60,0.15);
-              display:flex;align-items:center;justify-content:center;flex-shrink:0;">
-    <i class="fas fa-exclamation-triangle" style="color:var(--orange);font-size:15px;"></i>
-  </div>
-  <div style="flex:1;min-width:0;">
-    <div style="font-size:13px;font-weight:600;color:var(--orange);">
-      {{ $pendingMembers }} member{{ $pendingMembers > 1 ? 's' : '' }} waiting for your approval
-    </div>
-    <div style="font-size:11px;color:var(--text-dim);margin-top:2px;">
-      Review and approve or reject pending applications
-    </div>
-  </div>
-  <a href="{{ route('unit-admin.members') }}?status=PENDING" class="btn bsm"
-     style="background:rgba(251,146,60,0.15);color:var(--orange);border:1px solid rgba(251,146,60,0.3);">
-    <i class="fas fa-arrow-right"></i> Review Now
-  </a>
-</div>
-@endif
 
 @endsection
 

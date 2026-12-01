@@ -336,24 +336,8 @@ public function updateDistrict(Request $request)
 
     public function storeUnitAdmin(Request $request)
     {
-        // ── Purge any obsolete district_admin or trashed user holding this email or phone ──
-        $inputEmail = trim(strtolower($request->email ?? ''));
-        $inputPhone = trim($request->phone ?? '');
-
-        if ($inputEmail) {
-            $conflicting = User::withTrashed()->where('email', $inputEmail)->where('role', 'unit_admin')->first();
-            if ($conflicting && $conflicting->trashed()) {
-                $conflicting->forceDelete();
-            }
-        }
-
-        if ($inputPhone) {
-            $conflictingPhone = User::withTrashed()->where('phone', $inputPhone)->first();
-            if ($conflictingPhone && ($conflictingPhone->trashed() || $conflictingPhone->role === 'district_admin')) {
-                \Illuminate\Support\Facades\DB::table('district_admins')->where('user_id', $conflictingPhone->id)->delete();
-                $conflictingPhone->forceDelete();
-            }
-        }
+        // ── Release any trashed user holding this email or phone ──
+        User::releaseTrashedCredentials($request->email, $request->phone, 'unit_admin');
 
         // ── 'dns' rule blocks junk domains (e.g. "gmailsdnl") at entry time,
         //    the same protection applied to member emails below. ──
@@ -369,9 +353,9 @@ public function updateDistrict(Request $request)
                 'email:rfc,dns',
                 'max:150',
                 'regex:/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/',
-                Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'unit_admin')),
+                Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'unit_admin')),
             ],
-            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', 'unique:users,phone'],
+            'phone'   => ['required', 'regex:/^[6-9]\d{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
             'unit_id' => 'required|exists:units,id',
         ], [
             'name.regex'    => 'Name can only contain letters, spaces, hyphens and apostrophes.',
@@ -477,6 +461,7 @@ public function updateDistrict(Request $request)
                 'max:150',
                 'regex:/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/',
                 Rule::unique('users', 'email')
+                    ->withoutTrashed()
                     ->where(fn($q) => $q->where('role', 'unit_admin'))
                     ->ignore(
                         UnitAdmin::find($request->id)?->user_id
@@ -485,7 +470,7 @@ public function updateDistrict(Request $request)
             'phone'   => [
                 'required',
                 'regex:/^[6-9]\d{9}$/',
-                Rule::unique('users', 'phone')->ignore(
+                Rule::unique('users', 'phone')->withoutTrashed()->ignore(
                     UnitAdmin::find($request->id)?->user_id
                 )
             ],
@@ -634,24 +619,11 @@ public function updateDistrict(Request $request)
 
     $unitAdmin = UnitAdmin::find($request->id);
 
-    // ── Block deletion if members exist under this admin's unit ──
-    $memberCount = MemberProfile::where('unit_id', $unitAdmin->unit_id)->count();
-
-    if ($memberCount > 0) {
-        return back()->with(
-            'error',
-            "Cannot delete! This unit admin's unit still has {$memberCount} member(s). Reassign or remove them first."
-        );
-    }
-
     $user = User::find($unitAdmin->user_id);
 
     \Illuminate\Support\Facades\DB::transaction(function () use ($unitAdmin, $user) {
         $unitAdmin->delete();
-        if ($user) {
-            $user->tokens()->delete(); // log them out of every device
-            $user->forceDelete(); // Permanently remove so email and phone are freed
-        }
+        User::safeDeleteUser($user);
     });
 
     return back()->with('success', 'Unit Admin deleted successfully!');
@@ -962,23 +934,8 @@ public function updateDistrict(Request $request)
 
     public function storeMember(Request $request)
     {
-        // ── Purge soft-deleted/conflicting accounts with this email or phone ──
-        $inputEmail = trim(strtolower($request->email ?? ''));
-        $inputPhone = trim($request->phone ?? '');
-
-        if ($inputEmail) {
-            $conflicting = User::withTrashed()->where('email', $inputEmail)->where('role', 'member')->first();
-            if ($conflicting && $conflicting->trashed()) {
-                $conflicting->forceDelete();
-            }
-        }
-
-        if ($inputPhone) {
-            $conflictingPhone = User::withTrashed()->where('phone', $inputPhone)->first();
-            if ($conflictingPhone && $conflictingPhone->trashed()) {
-                $conflictingPhone->forceDelete();
-            }
-        }
+        // ── Release any trashed user holding this email or phone ──
+        User::releaseTrashedCredentials($request->email, $request->phone, 'member');
 
         $request->validate([
             'name'         => [
@@ -992,13 +949,13 @@ public function updateDistrict(Request $request)
                 'email:rfc,dns',
                 'max:150',
                 'regex:/^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$/',
-                Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member')),
+                Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member')),
             ],
             'phone'        => [
                 'required',
                 'digits:10',
                 'regex:/^[6-9][0-9]{9}$/',
-                'unique:users,phone'
+                Rule::unique('users', 'phone')->withoutTrashed(),
             ],
             'dob'          => ['required', 'date', 'before:today', new MinimumAge(5)],
             'organization' => 'required|string|max:150',
@@ -2241,17 +2198,7 @@ public function updateMember(Request $request)
 
             try {
                 $profile = \Illuminate\Support\Facades\DB::transaction(function () use ($data, $email, $dob, $unitModel, $isFummaMember) {
-                    // Purge soft-deleted conflicting accounts if any
-                    if ($email) {
-                        $conflicting = User::withTrashed()->where('email', $email)->where('role', 'member')->first();
-                        if ($conflicting && $conflicting->trashed()) {
-                            $conflicting->forceDelete();
-                        }
-                    }
-                    $conflictingPhone = User::withTrashed()->where('phone', $data['phone'])->first();
-                    if ($conflictingPhone && $conflictingPhone->trashed()) {
-                        $conflictingPhone->forceDelete();
-                    }
+                    User::releaseTrashedCredentials($email, $data['phone'], 'member');
 
                     $user = User::create([
                         'name'      => $data['name'],
@@ -2674,6 +2621,11 @@ public function updateMember(Request $request)
             ->latest()
             ->paginate(20);
 
+        $schemes->getCollection()->each(function ($scheme) {
+            $scheme->syncAllMemberDues();
+            $scheme->dues_count = $scheme->dues()->count();
+        });
+
         $creatorIds = $schemes->pluck('created_by')->filter()->unique();
 
         $unitAdmins = UnitAdmin::with('unit')
@@ -2809,8 +2761,8 @@ public function updateMember(Request $request)
         // Sync third-party members
         $scheme->thirdPartyMembers()->sync($selectedThirdParty);
 
-        // Generate initial scheme dues for third-party members
-        $this->generateThirdPartyDues($scheme, $selectedThirdParty);
+        // Generate scheme dues for all enrolled members (registered + third-party)
+        $scheme->syncAllMemberDues();
 
         $totalMembers = count($selectedRegistered) + count($selectedThirdParty);
         return back()->with('success', "Scheme created successfully! Applied to {$totalMembers} member(s) (" . count($selectedRegistered) . " registered, " . count($selectedThirdParty) . " third-party).");
@@ -2861,38 +2813,11 @@ public function updateMember(Request $request)
         // Sync third-party members
         $scheme->thirdPartyMembers()->sync($selectedThirdParty);
 
-        // Generate dues for any newly added third-party members
-        $this->generateThirdPartyDues($scheme, $selectedThirdParty);
+        // Generate dues for all enrolled members (registered + third-party)
+        $scheme->syncAllMemberDues();
 
         $totalMembers = count($selectedRegistered) + count($selectedThirdParty);
         return back()->with('success', "Scheme updated successfully! Now applies to {$totalMembers} member(s).");
-    }
-
-    private function generateThirdPartyDues(\App\Models\Scheme $scheme, array $thirdPartyIds): void
-    {
-        foreach ($thirdPartyIds as $tpId) {
-            for ($m = 0; $m < $scheme->duration_months; $m++) {
-                $dueDate = \Carbon\Carbon::parse($scheme->start_date)->copy()->addMonths($m);
-                $monthYear = $dueDate->format('Y-m');
-
-                $exists = \App\Models\SchemeFeeDue::where('scheme_id', $scheme->id)
-                    ->where('third_party_member_id', $tpId)
-                    ->where('month_year', $monthYear)
-                    ->exists();
-
-                if (!$exists) {
-                    \App\Models\SchemeFeeDue::create([
-                        'scheme_id'             => $scheme->id,
-                        'third_party_member_id' => $tpId,
-                        'member_profile_id'     => null,
-                        'amount'                => $scheme->amount,
-                        'due_date'              => $dueDate->copy()->startOfMonth()->addDays(9),
-                        'status'                => 'DUE',
-                        'month_year'            => $monthYear,
-                    ]);
-                }
-            }
-        }
     }
 
     public function schemeDetail($id)
@@ -2973,19 +2898,48 @@ public function updateMember(Request $request)
 
     public function schemePayers($id)
     {
-        $scheme = \App\Models\Scheme::with([
-            'dues.memberProfile.user',
-            'dues.memberProfile.unit',
-            'dues.thirdPartyMember.unit',
-        ])->find($id);
+        $scheme = \App\Models\Scheme::find($id);
 
         if (!$scheme) {
             return redirect()->route('admin.schemes')->with('error', 'Scheme not found!');
         }
 
+        $scheme->syncAllMemberDues();
+
+        $dues = $scheme->dues()
+            ->with(['memberProfile.user', 'memberProfile.unit', 'thirdPartyMember.unit'])
+            ->orderBy('due_date')
+            ->orderBy('id')
+            ->get();
+
+        $memberSummaries = \App\Models\Scheme::buildMemberDuesSummary($dues);
+
         return view('admin.scheme-payers', [
-            'scheme' => $scheme,
-            'dues'   => $scheme->dues,
+            'scheme'          => $scheme,
+            'dues'            => $dues,
+            'memberSummaries' => $memberSummaries,
+        ]);
+    }
+
+    public function schemeMemberDues($id, string $type, int $memberId)
+    {
+        $scheme = \App\Models\Scheme::find($id);
+
+        if (!$scheme) {
+            return redirect()->route('admin.schemes')->with('error', 'Scheme not found!');
+        }
+
+        $detail = $scheme->resolveMemberDuesDetail($type, $memberId);
+
+        if (!$detail) {
+            return redirect()->route('admin.schemes.payers', $scheme->id)
+                ->with('error', 'Member not found for this scheme.');
+        }
+
+        return view('admin.scheme-member-dues', [
+            'scheme'     => $scheme,
+            'memberInfo' => $detail['memberInfo'],
+            'dues'       => $detail['dues'],
         ]);
     }
 

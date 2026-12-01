@@ -134,10 +134,12 @@ public function registerMember(Request $request)
     $unitAdmin = $this->getUnitAdmin();
     if (!$unitAdmin) return ApiResponse::error('Unit Admin record not found.', 404);
 
+    \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'member');
+
     $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
         'name'         => 'required|string',
-        'email'        => ['nullable', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member'))],
-        'phone'        => 'required|digits:10|unique:users,phone',
+        'email'        => ['nullable', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
+        'phone'        => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
         'dob'          => [
             'required', 'date', 'before:today',
             function ($attribute, $value, $fail) {

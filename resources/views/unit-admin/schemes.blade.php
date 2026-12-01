@@ -404,7 +404,7 @@
         </div>
         <div class="fg">
           <label>Phone Number <span style="color:var(--red)">*</span></label>
-          <input type="text" id="tp_phone" name="phone" placeholder="9845002001" maxlength="15" required>
+          <input type="text" id="tp_phone" name="phone" placeholder="9845002001" maxlength="10" required>
         </div>
         <div class="fg">
           <label>Email (optional)</label>
@@ -627,12 +627,20 @@ function viewSchemeMembers(id) {
             </div>
             <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:14px;">
               ${regMembers.map(m => `
-                <div style="padding:8px 12px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:6px;display:flex;justify-content:space-between;align-items:center;">
+                <div style="padding:8px 12px;background:rgba(255,255,255,0.02);border:1px solid var(--border);border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
                   <div>
-                    <div style="font-weight:600;font-size:13px;color:var(--text);">${esc(m.name)}</div>
+                    <a href="{{ url('/unit-admin/schemes') }}/${id}/members/registered/${m.id}"
+                       style="font-weight:600;font-size:13px;color:var(--accent);text-decoration:none;"
+                       onmouseover="this.style.textDecoration='underline'"
+                       onmouseout="this.style.textDecoration='none'">
+                      ${esc(m.name)} <i class="fas fa-arrow-up-right-from-square" style="font-size:10px;margin-left:4px;opacity:0.7;"></i>
+                    </a>
                     <div style="font-size:11px;color:var(--text-dim);">${esc(m.phone || '—')} &bull; ${esc(m.email || 'No email')}</div>
                   </div>
-                  <div><span class="utag">${esc(m.unit || 'My Unit')}</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="utag">${esc(m.unit || 'My Unit')}</span>
+                    <a href="{{ url('/unit-admin/schemes') }}/${id}/members/registered/${m.id}" class="btn bo bsm" style="font-size:10px;padding:3px 8px;">View Dues</a>
+                  </div>
                 </div>
               `).join('')}
             </div>
@@ -646,12 +654,21 @@ function viewSchemeMembers(id) {
             </div>
             <div style="display:flex;flex-direction:column;gap:6px;">
               ${tpMembers.map(m => `
-                <div style="padding:8px 12px;background:rgba(245,158,11,0.03);border:1px solid rgba(245,158,11,0.2);border-radius:6px;display:flex;justify-content:space-between;align-items:center;">
+                <div style="padding:8px 12px;background:rgba(245,158,11,0.03);border:1px solid rgba(245,158,11,0.2);border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
                   <div>
-                    <div style="font-weight:600;font-size:13px;color:#F59E0B;">${esc(m.name)} <span class="badge" style="background:rgba(245,158,11,0.2);color:#F59E0B;font-size:9px;margin-left:4px;">External</span></div>
+                    <a href="{{ url('/unit-admin/schemes') }}/${id}/members/third-party/${m.id}"
+                       style="font-weight:600;font-size:13px;color:#F59E0B;text-decoration:none;"
+                       onmouseover="this.style.textDecoration='underline'"
+                       onmouseout="this.style.textDecoration='none'">
+                      ${esc(m.name)} <i class="fas fa-arrow-up-right-from-square" style="font-size:10px;margin-left:4px;opacity:0.7;"></i>
+                    </a>
+                    <span class="badge" style="background:rgba(245,158,11,0.2);color:#F59E0B;font-size:9px;margin-left:4px;">External</span>
                     <div style="font-size:11px;color:var(--text-dim);">${esc(m.phone)} &bull; Shop: ${esc(m.organization || '—')} &bull; ${esc(m.email || 'No email')}</div>
                   </div>
-                  <div><span class="utag">${esc(m.unit || 'My Unit')}</span></div>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="utag">${esc(m.unit || 'My Unit')}</span>
+                    <a href="{{ url('/unit-admin/schemes') }}/${id}/members/third-party/${m.id}" class="btn bo bsm" style="font-size:10px;padding:3px 8px;">View Dues</a>
+                  </div>
                 </div>
               `).join('')}
             </div>

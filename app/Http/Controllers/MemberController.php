@@ -29,19 +29,22 @@ class MemberController extends Controller
     // ─────────────────────────────────
     public function register(Request $request)
     {
-                // Kerala is fixed: the app no longer needs to send state_id
+        // Kerala is fixed: the app no longer needs to send state_id
         if ($fixed = State::fixed()) {
             $request->merge(['state_id' => $fixed->id]);
         }
+
+        // ── Release any trashed user holding this email or phone ──
+        \App\Models\User::releaseTrashedCredentials($request->email, $request->phone, 'member');
         
         $validator = \Illuminate\Support\Facades\Validator::make($request->all(), [
             'name'         => 'required|string',
             'email'        => [
                 'required',
                 'email',
-                Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member')),
+                Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member')),
             ],
-            'phone'        => 'required|digits:10|unique:users,phone',
+            'phone'        => ['required', 'digits:10', Rule::unique('users', 'phone')->withoutTrashed()],
             'dob'          => [
                 'required',
                 'date',
@@ -282,12 +285,12 @@ class MemberController extends Controller
             'email'        => [
                 'sometimes',
                 'email',
-                Rule::unique('users', 'email')->where(fn($q) => $q->where('role', 'member'))->ignore($user->id),
+                Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))->ignore($user->id),
             ],
             'phone'        => [
                 'sometimes',
                 'digits:10',
-                Rule::unique('users', 'phone')->ignore($user->id),
+                Rule::unique('users', 'phone')->withoutTrashed()->ignore($user->id),
             ],
             'dob'          => [
                 'sometimes',

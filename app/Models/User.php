@@ -129,4 +129,61 @@ public function memberProfile()
     return $this->hasOne(MemberProfile::class, 'user_id');
 }
 
+    /**
+     * Release any soft-deleted user records holding this email/role or phone
+     * so that a new registration can reuse the credentials smoothly.
+     */
+    public static function releaseTrashedCredentials(?string $email, ?string $phone = null, ?string $role = null): void
+    {
+        if ($email && $role) {
+            $trashed = static::onlyTrashed()->where('email', trim(strtolower($email)))->where('role', $role)->get();
+            foreach ($trashed as $u) {
+                try {
+                    $u->forceDelete();
+                } catch (\Throwable $e) {
+                    $u->email = $u->email . '.deleted.' . time() . '_' . $u->id;
+                    $u->saveQuietly();
+                }
+            }
+        }
+
+        if ($phone) {
+            $trashedPhones = static::onlyTrashed()->where('phone', trim($phone))->get();
+            foreach ($trashedPhones as $u) {
+                try {
+                    $u->forceDelete();
+                } catch (\Throwable $e) {
+                    $u->phone = $u->phone . '.deleted.' . time() . '_' . $u->id;
+                    $u->saveQuietly();
+                }
+            }
+        }
+    }
+
+    /**
+     * Safely delete a user account:
+     * Tries permanent deletion; if foreign keys exist, releases the email and phone
+     * so they are freed up immediately for new registrations, then soft deletes.
+     */
+    public static function safeDeleteUser(?self $user): void
+    {
+        if (!$user) {
+            return;
+        }
+
+        $user->tokens()->delete();
+
+        try {
+            $user->forceDelete();
+        } catch (\Throwable $e) {
+            $suffix = '.deleted.' . time() . '_' . $user->id;
+            $user->email = $user->email . $suffix;
+            if ($user->phone) {
+                $user->phone = $user->phone . $suffix;
+            }
+            $user->saveQuietly();
+            $user->delete();
+        }
+    }
+
 }
