@@ -186,7 +186,7 @@
         </div>
         <div class="fg">
           <label>Phone Number <span style="color:var(--red)">*</span></label>
-          <input type="text" name="phone" placeholder="9845002001" maxlength="15" value="{{ old('phone') }}" required>
+          <input type="text" name="phone" placeholder="9845002001" maxlength="10" inputmode="numeric" pattern="\d{10}" title="Phone number must be 10 digits" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" value="{{ old('phone') }}" required>
         </div>
         <div class="fg">
           <label>Email Address (optional)</label>
@@ -194,7 +194,7 @@
         </div>
         <div class="fg">
           <label>Date of Birth</label>
-          <input type="date" name="dob" value="{{ old('dob') }}">
+          <input type="date" name="dob" value="{{ old('dob') }}" required>
         </div>
         <div class="fg">
           <label>Shop Name / Organization</label>
@@ -259,7 +259,7 @@
         </div>
         <div class="fg">
           <label>Phone Number <span style="color:var(--red)">*</span></label>
-          <input type="text" name="phone" id="edit_nm_phone" maxlength="15" required>
+          <input type="text" name="phone" id="edit_nm_phone" maxlength="10" inputmode="numeric" pattern="\d{10}" title="Phone number must be 10 digits" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" >
         </div>
         <div class="fg">
           <label>Email Address</label>
@@ -267,7 +267,7 @@
         </div>
         <div class="fg">
           <label>Date of Birth</label>
-          <input type="date" name="dob" id="edit_nm_dob">
+          <input type="date" name="dob" id="edit_nm_dob" >
         </div>
         <div class="fg">
           <label>Shop Name / Organization</label>

@@ -365,14 +365,7 @@ public function registerMember(Request $request)
         'name'         => 'required|string',
         'email'        => ['nullable', 'email', \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
         'phone'        => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
-        'dob'          => [
-            'required', 'date', 'before:today',
-            function ($attribute, $value, $fail) {
-                if (\Carbon\Carbon::parse($value)->age < 5) {
-                    $fail('Member must be at least 5 years old.');
-                }
-            }
-        ],
+        'dob'          => 'required|date',
         'photo'           => 'required|string', // base64 (jpg/jpeg/png, max 2MB)
         'organization'    => 'required|string',
         'address'         => 'required|string|max:500',
@@ -467,7 +460,7 @@ public function registerMember(Request $request)
                 'district_id'     => $request->district_id,
                 'state_id'        => $request->state_id,
                 'status'          => 'PENDING',
-                'dob'             => $request->dob,
+                'dob'             => $request->dob ?: null,
                 'organization'    => $request->organization,
                 'address'         => $request->address,
                 'photo'           => $photoPath,

@@ -957,7 +957,7 @@ public function updateDistrict(Request $request)
                 'regex:/^[6-9][0-9]{9}$/',
                 Rule::unique('users', 'phone')->withoutTrashed(),
             ],
-            'dob'          => ['required', 'date', 'before:today', new MinimumAge(5)],
+            'dob'          => 'required|date',
             'organization' => 'required|string|max:150',
             'address'      => 'required|string|max:500',
             'unit_id'      => 'required|exists:units,id',
@@ -1019,7 +1019,7 @@ public function updateDistrict(Request $request)
                     'unit_id'         => $unit->id,
                     'state_id'        => $stateId,
                     'status'          => 'PENDING',
-                    'dob'             => $request->dob,
+                    'dob'             => $request->dob ?: null,
                     'organization'    => $request->organization,
                     'address'         => $request->address,
                     'photo'           => $photoPath,
@@ -1093,7 +1093,7 @@ public function updateMember(Request $request)
             'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/',
         ],
         'phone'        => ['required', 'regex:/^[6-9]\d{9}$/'],
-        'dob'          => ['required', 'date', 'before:today', new MinimumAge(5)],
+        'dob'          => 'nullable|date',
         'organization' => 'required|string|max:150',
         'address'      => 'required|string|max:500',
         'photo'        => [
@@ -1135,7 +1135,9 @@ public function updateMember(Request $request)
             $profile->photo = $photo->storeAs('member_photos', $fileName, 'public');
         }
 
-        $profile->dob          = $request->dob;
+        if ($request->filled('dob')) {
+            $profile->dob = $request->dob;
+        }
         $profile->organization = $request->organization;
         $profile->address      = $request->address;
         $profile->save();
@@ -1420,15 +1422,17 @@ public function updateMember(Request $request)
     {
         $request->validate([
             'name'         => 'required|string|max:150',
-            'phone'        => 'required|string|max:20',
+            'phone'        => ['required', 'digits:10'],
             'email'        => 'nullable|email|max:150',
-            'dob'          => 'nullable|date',
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
             'unit_id'      => 'nullable|exists:units,id',
             'scheme_ids'   => 'nullable|array',
             'scheme_ids.*' => 'exists:schemes,id',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $photoPath = null;
@@ -1453,7 +1457,7 @@ public function updateMember(Request $request)
             foreach ($request->scheme_ids as $schemeId) {
                 $scheme = \App\Models\Scheme::find($schemeId);
                 if ($scheme) {
-                    $this->generateThirdPartyDues($scheme, [$nonMember->id]);
+                    $scheme->syncAllMemberDues();
                 }
             }
         }
@@ -1466,15 +1470,17 @@ public function updateMember(Request $request)
         $request->validate([
             'id'           => 'required|exists:scheme_third_party_members,id',
             'name'         => 'required|string|max:150',
-            'phone'        => 'required|string|max:20',
+            'phone'        => ['required', 'digits:10'],
             'email'        => 'nullable|email|max:150',
-            'dob'          => 'nullable|date',
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
             'unit_id'      => 'nullable|exists:units,id',
             'scheme_ids'   => 'nullable|array',
             'scheme_ids.*' => 'exists:schemes,id',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $nonMember = \App\Models\SchemeThirdPartyMember::findOrFail($request->id);
@@ -1500,7 +1506,7 @@ public function updateMember(Request $request)
         foreach ($schemeIds as $schemeId) {
             $scheme = \App\Models\Scheme::find($schemeId);
             if ($scheme) {
-                $this->generateThirdPartyDues($scheme, [$nonMember->id]);
+                $scheme->syncAllMemberDues();
             }
         }
 
@@ -2116,20 +2122,13 @@ public function updateMember(Request $request)
                 $errors[] = 'Phone already exists';
             }
 
-            // ── DOB ──
+            // ── DOB (mandatory, no age/date restriction) ──
             $dob = null;
             if (empty($data['dob'])) {
                 $errors[] = 'DOB is required';
             } else {
                 try {
-                    $parsedDob = Carbon::parse($data['dob']);
-                    if ($parsedDob->isFuture()) {
-                        $errors[] = 'DOB cannot be in the future';
-                    } elseif ($parsedDob->age < 5) {
-                        $errors[] = 'Member must be at least 5 years old';
-                    } else {
-                        $dob = $parsedDob->format('Y-m-d');
-                    }
+                    $dob = Carbon::parse($data['dob'])->format('Y-m-d');
                 } catch (\Exception $e) {
                     $errors[] = 'DOB is not a valid date (use YYYY-MM-DD)';
                 }
@@ -2623,7 +2622,7 @@ public function updateMember(Request $request)
 
         $schemes->getCollection()->each(function ($scheme) {
             $scheme->syncAllMemberDues();
-            $scheme->dues_count = $scheme->dues()->count();
+            $scheme->dues_count = $scheme->enrolledDuesQuery()->count();
         });
 
         $creatorIds = $schemes->pluck('created_by')->filter()->unique();
@@ -2651,12 +2650,15 @@ public function updateMember(Request $request)
         $request->validate([
             'name'         => 'required|string|max:150',
             'email'        => 'nullable|email|max:150',
-            'phone'        => 'required|string|max:20',
-            'dob'          => 'nullable|date',
+            'phone'        => ['required', 'digits:10'],
+            'email'        => 'nullable|email|max:150',
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
             'unit_id'      => 'nullable|exists:units,id',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $photoPath = null;
@@ -2710,11 +2712,14 @@ public function updateMember(Request $request)
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
             'third_party_member_ids.*' => 'exists:scheme_third_party_members,id',
+            'tp_phone'               => ['nullable', 'digits:10'],
+            'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
             'title.max'           => 'Title cannot exceed 200 characters.',
             'amount.max'          => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'        => 'Enter a valid amount with up to 7 digits.',
             'duration_months.max' => 'Duration cannot exceed 360 months (30 years).',
+            'tp_phone.digits'     => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -2782,11 +2787,14 @@ public function updateMember(Request $request)
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
             'third_party_member_ids.*' => 'exists:scheme_third_party_members,id',
+            'tp_phone'               => ['nullable', 'digits:10'],
+            'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
             'title.max'           => 'Title cannot exceed 200 characters.',
             'amount.max'          => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'        => 'Enter a valid amount with up to 7 digits.',
             'duration_months.max' => 'Duration cannot exceed 360 months (30 years).',
+            'tp_phone.digits'     => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -2906,7 +2914,7 @@ public function updateMember(Request $request)
 
         $scheme->syncAllMemberDues();
 
-        $dues = $scheme->dues()
+        $dues = $scheme->enrolledDuesQuery()
             ->with(['memberProfile.user', 'memberProfile.unit', 'thirdPartyMember.unit'])
             ->orderBy('due_date')
             ->orderBy('id')
@@ -2953,6 +2961,15 @@ public function updateMember(Request $request)
         ]);
 
         $due = \App\Models\SchemeFeeDue::findOrFail($request->due_id);
+
+        if (empty($due->third_party_member_id)) {
+            return back()->with('error', 'Only third-party members\' dues can be manually marked as paid.');
+        }
+
+        if ($due->status === 'PAID') {
+            return back()->with('error', 'This due is already marked as paid.');
+        }
+
         $due->update([
             'status'         => 'PAID',
             'paid_date'      => $request->paid_date,

@@ -179,14 +179,16 @@
               <td style="color:var(--text-dim);">{{ $due->payment_method ?: ($due->status === 'PAID' ? 'Online' : '—') }}</td>
               <td style="color:var(--text-dim);font-size:12px;">{{ $due->notes ?: '—' }}</td>
               <td>
-                @if($due->status !== 'PAID')
+                @if($due->status === 'PAID')
+                  <span style="font-size:11px;color:var(--text-dim);"><i class="fas fa-lock" style="margin-right:4px;"></i>Settled</span>
+                @elseif($memberInfo->is_third_party)
                   <button type="button" class="btn bp bsm"
                           onclick="openRecordPaymentModal({{ $due->id }}, '{{ addslashes($memberInfo->name) }}', '{{ $due->due_date->format('M Y') }}', '{{ number_format($due->amount, 2) }}')"
                           style="font-size:11px;padding:4px 8px;">
                     <i class="fas fa-check-circle"></i> Mark Paid
                   </button>
                 @else
-                  <span style="font-size:11px;color:var(--text-dim);"><i class="fas fa-lock" style="margin-right:4px;"></i>Settled</span>
+                  <span style="font-size:11px;color:var(--text-dim);" title="Registered members pay via the mobile app"><i class="fas fa-mobile-alt" style="margin-right:4px;"></i>App Payment</span>
                 @endif
               </td>
             </tr>

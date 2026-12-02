@@ -432,7 +432,7 @@ class DistrictAdminController extends Controller
             'name'     => ['required', 'string', 'max:100', 'regex:/^[A-Za-z]+(?:[\s\'\-][A-Za-z]+)*$/'],
             'email'    => ['nullable', 'email:rfc,dns', 'max:150', Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member'))],
             'phone'    => ['required', 'digits:10', 'regex:/^[6-9][0-9]{9}$/', Rule::unique('users', 'phone')->withoutTrashed()],
-            'dob'      => ['required', 'date', 'before:today', new MinimumAge(5)],
+            'dob'      => 'required|date',
             'organization' => 'required|string|max:150',
             'address'      => 'required|string|max:500',
             'unit_id'      => ['required', Rule::exists('units', 'id')->where(fn($q) => $q->where('district_id', $districtId))],
@@ -481,7 +481,7 @@ class DistrictAdminController extends Controller
                     'district_id'     => $districtId,
                     'state_id'        => State::fixed()?->id ?? $district->state_id,
                     'status'          => 'PENDING',
-                    'dob'             => $request->dob,
+                    'dob'             => $request->dob ?: null,
                     'organization'    => $request->organization,
                     'address'         => $request->address,
                     'photo'           => $photoPath,
@@ -771,20 +771,13 @@ class DistrictAdminController extends Controller
                 $errors[] = 'Phone already exists';
             }
 
-            // ── DOB ──
+            // ── DOB (mandatory, no age/date restriction) ──
             $dob = null;
             if (empty($data['dob'])) {
                 $errors[] = 'DOB is required';
             } else {
                 try {
-                    $parsedDob = Carbon::parse($data['dob']);
-                    if ($parsedDob->isFuture()) {
-                        $errors[] = 'DOB cannot be in the future';
-                    } elseif ($parsedDob->age < 5) {
-                        $errors[] = 'Member must be at least 5 years old';
-                    } else {
-                        $dob = $parsedDob->format('Y-m-d');
-                    }
+                    $dob = Carbon::parse($data['dob'])->format('Y-m-d');
                 } catch (\Exception $e) {
                     $errors[] = 'DOB is not a valid date (use YYYY-MM-DD)';
                 }

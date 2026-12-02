@@ -204,7 +204,7 @@ class FeePaymentController extends Controller
 
         $pendingSchemeDues = SchemeFeeDue::where('member_profile_id', $profile->id)
             ->whereIn('status', ['DUE', 'OVERDUE'])
-            ->whereHas('scheme')                       // skip dues of deleted schemes
+            ->whereHas('scheme.members', fn ($q) => $q->where('member_profiles.id', $profile->id))
             ->get();
 
         $pendingScheme = $pendingSchemeDues->sum(fn ($d) => (float) $d->amount);
@@ -276,7 +276,9 @@ class FeePaymentController extends Controller
 
         $dues = SchemeFeeDue::with('scheme')
             ->where('member_profile_id', $profile->id)
-            ->whereHas('scheme')                        // skip dues of deleted schemes
+            ->whereHas('scheme', function ($q) use ($profile) {
+                $q->whereHas('members', fn ($sq) => $sq->where('member_profiles.id', $profile->id));
+            })
             ->latest()
             ->paginate($perPage, ['*'], 'page', $page);
 
@@ -335,7 +337,7 @@ class FeePaymentController extends Controller
         $schemeItems = SchemeFeeDue::with('scheme')
             ->where('member_profile_id', $profile->id)
             ->whereIn('status', ['DUE', 'OVERDUE'])
-            ->whereHas('scheme')
+            ->whereHas('scheme.members', fn ($q) => $q->where('member_profiles.id', $profile->id))
             ->get()
             ->filter(fn ($d) => $d->scheme)
             ->map(fn ($d) => [

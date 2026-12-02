@@ -38,8 +38,42 @@ class Scheme extends Model
     }
 
     /**
+     * Query dues strictly for members currently enrolled in this scheme
+     * (optionally scoped to a specific unit).
+     */
+    public function enrolledDuesQuery(?int $unitIdFilter = null)
+    {
+        $regIds = $this->members()
+            ->when($unitIdFilter, fn($q) => $q->where('unit_id', $unitIdFilter))
+            ->pluck('member_profiles.id')
+            ->all();
+
+        $tpIds = $this->thirdPartyMembers()
+            ->when($unitIdFilter, fn($q) => $q->where('unit_id', $unitIdFilter))
+            ->pluck('scheme_third_party_members.id')
+            ->all();
+
+        return $this->dues()->where(function ($q) use ($regIds, $tpIds) {
+            if (empty($regIds) && empty($tpIds)) {
+                $q->whereRaw('1 = 0');
+                return;
+            }
+
+            if (!empty($regIds)) {
+                $q->whereIn('member_profile_id', $regIds);
+            }
+
+            if (!empty($tpIds)) {
+                $method = empty($regIds) ? 'whereIn' : 'orWhereIn';
+                $q->{$method}('third_party_member_id', $tpIds);
+            }
+        });
+    }
+
+    /**
      * Generate any missing monthly SchemeFeeDue rows for ALL enrolled members
-     * (both registered members and third-party members) across the scheme duration.
+     * (both registered members and third-party members) across the scheme duration,
+     * and remove unpaid dues belonging to members no longer enrolled.
      */
     public function syncAllMemberDues(?int $unitIdFilter = null): void
     {
@@ -52,6 +86,30 @@ class Scheme extends Model
             ->when($unitIdFilter, fn($q) => $q->where('unit_id', $unitIdFilter))
             ->pluck('scheme_third_party_members.id')
             ->all();
+
+        // Remove unpaid dues for members who are no longer enrolled in this scheme
+        $this->dues()
+            ->whereIn('status', ['DUE', 'OVERDUE'])
+            ->when($unitIdFilter, function ($q) use ($unitIdFilter) {
+                $q->where(function ($sq) use ($unitIdFilter) {
+                    $sq->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitIdFilter))
+                       ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitIdFilter));
+                });
+            })
+            ->where(function ($q) use ($regIds, $tpIds) {
+                $q->where(function ($rq) use ($regIds) {
+                    $rq->whereNotNull('member_profile_id');
+                    if (!empty($regIds)) {
+                        $rq->whereNotIn('member_profile_id', $regIds);
+                    }
+                })->orWhere(function ($tq) use ($tpIds) {
+                    $tq->whereNotNull('third_party_member_id');
+                    if (!empty($tpIds)) {
+                        $tq->whereNotIn('third_party_member_id', $tpIds);
+                    }
+                });
+            })
+            ->delete();
 
         if (empty($regIds) && empty($tpIds)) {
             return;
@@ -179,16 +237,18 @@ class Scheme extends Model
     }
 
     /**
-     * Resolve member metadata and ordered dues list for a specific scheme member.
+     * Resolve member metadata and ordered dues list for a specific enrolled scheme member.
      */
     public function resolveMemberDuesDetail(string $type, int $memberId, ?int $unitIdFilter = null): ?array
     {
         $this->syncAllMemberDues($unitIdFilter);
 
         if ($type === 'third-party') {
-            $tp = SchemeThirdPartyMember::with('unit')
+            $tp = $this->thirdPartyMembers()
+                ->with('unit')
                 ->when($unitIdFilter, fn($q) => $q->where('unit_id', $unitIdFilter))
-                ->find($memberId);
+                ->where('scheme_third_party_members.id', $memberId)
+                ->first();
 
             if (!$tp) {
                 return null;
@@ -217,9 +277,11 @@ class Scheme extends Model
             return ['memberInfo' => $memberInfo, 'dues' => $dues];
         }
 
-        $profile = MemberProfile::with(['user', 'unit'])
+        $profile = $this->members()
+            ->with(['user', 'unit'])
             ->when($unitIdFilter, fn($q) => $q->where('unit_id', $unitIdFilter))
-            ->find($memberId);
+            ->where('member_profiles.id', $memberId)
+            ->first();
 
         if (!$profile) {
             return null;

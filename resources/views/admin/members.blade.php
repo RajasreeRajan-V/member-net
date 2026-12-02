@@ -352,7 +352,7 @@
           </div>
           <div class="fg">
             <label>Date of Birth</label>
-            <input type="date" name="dob" id="editMemberDob" required>
+            <input type="date" name="dob" id="editMemberDob">
           </div>
           <div class="fg">
             <label>Shop Name</label>
@@ -610,22 +610,6 @@ function validateMemberForm(form) {
   const dob = form.querySelector('[name="dob"]');
   if (!dob || !dob.value.trim()) {
     errors.push({ field: 'dob', message: 'Date of birth is required.' });
-  } else {
-    const dobDate = new Date(dob.value);
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    if (dobDate >= today) {
-      errors.push({ field: 'dob', message: 'Date of birth cannot be in the future.' });
-    } else {
-      let age = today.getFullYear() - dobDate.getFullYear();
-      const m = today.getMonth() - dobDate.getMonth();
-      if (m < 0 || (m === 0 && today.getDate() < dobDate.getDate())) {
-        age--;
-      }
-      if (age < 5) {
-        errors.push({ field: 'dob', message: 'Member must be at least 5 years old.' });
-      }
-    }
   }
 
   const org = form.querySelector('[name="organization"]');

@@ -727,7 +727,10 @@ class DistrictAdminContentController extends Controller
         }
 
         $dues = $scheme->dues()
-            ->whereHas('memberProfile', fn($q) => $q->where('district_id', $districtId))
+            ->whereHas('memberProfile', function ($q) use ($districtId, $scheme) {
+                $q->where('district_id', $districtId)
+                  ->whereHas('schemes', fn($sq) => $sq->where('schemes.id', $scheme->id));
+            })
             ->with(['memberProfile.user', 'memberProfile.unit'])
             ->get();
 

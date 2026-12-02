@@ -124,7 +124,7 @@ class UnitAdminController extends Controller
                 \Illuminate\Validation\Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member')),
             ],
             'phone'        => ['required', 'digits:10', \Illuminate\Validation\Rule::unique('users', 'phone')->withoutTrashed()],
-            'dob'          => ['required', 'date', 'before:today', new MinimumAge(5)],
+            'dob'          => 'required|date',
             'organization' => 'required|string',
             'address'      => 'required|string|max:500',
             'photo'        => 'required|image|mimes:jpg,jpeg,png|max:2048',
@@ -175,7 +175,7 @@ class UnitAdminController extends Controller
                     'unit_id'         => $unitAdmin->unit_id,
                     'state_id'        => \App\Models\State::fixed()?->id ?? 1,
                     'status'          => 'PENDING',
-                    'dob'             => $request->dob,
+                    'dob'             => $request->dob ?: null,
                     'organization'    => $request->organization,
                     'address'         => $request->address,
                     'photo'           => $photoPath,
@@ -536,14 +536,16 @@ class UnitAdminController extends Controller
 
         $request->validate([
             'name'         => 'required|string|max:150',
-            'phone'        => 'required|string|max:20',
+            'phone'        => ['required', 'digits:10'],
             'email'        => 'nullable|email|max:150',
-            'dob'          => 'nullable|date',
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
             'scheme_ids'   => 'nullable|array',
             'scheme_ids.*' => 'exists:schemes,id',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $photoPath = null;
@@ -568,7 +570,7 @@ class UnitAdminController extends Controller
             foreach ($request->scheme_ids as $schemeId) {
                 $scheme = \App\Models\Scheme::where('created_by', Auth::id())->find($schemeId);
                 if ($scheme) {
-                    $this->generateThirdPartyDues($scheme, [$nonMember->id]);
+                    $scheme->syncAllMemberDues($unitId);
                 }
             }
         }
@@ -583,14 +585,16 @@ class UnitAdminController extends Controller
         $request->validate([
             'id'           => 'required|exists:scheme_third_party_members,id',
             'name'         => 'required|string|max:150',
-            'phone'        => 'required|string|max:20',
+            'phone'        => ['required', 'digits:10'],
             'email'        => 'nullable|email|max:150',
-            'dob'          => 'nullable|date',
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
             'scheme_ids'   => 'nullable|array',
             'scheme_ids.*' => 'exists:schemes,id',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $nonMember = \App\Models\SchemeThirdPartyMember::where('unit_id', $unitId)->findOrFail($request->id);
@@ -615,7 +619,7 @@ class UnitAdminController extends Controller
         foreach ($schemeIds as $schemeId) {
             $scheme = \App\Models\Scheme::where('created_by', Auth::id())->find($schemeId);
             if ($scheme) {
-                $this->generateThirdPartyDues($scheme, [$nonMember->id]);
+                $scheme->syncAllMemberDues($unitId);
             }
         }
 
@@ -1147,20 +1151,13 @@ class UnitAdminController extends Controller
             if (empty($data['phone']) || strlen($data['phone']) != 10) $errors[] = 'Phone must be 10 digits';
             if (\App\Models\User::where('phone', $data['phone'])->exists()) $errors[] = 'Phone already exists';
 
-            // ── DOB ──
+            // ── DOB (mandatory, no age/date restriction) ──
             $dob = null;
             if (empty($data['dob'])) {
                 $errors[] = 'DOB is required';
             } else {
                 try {
-                    $parsedDob = Carbon::parse($data['dob']);
-                    if ($parsedDob->isFuture()) {
-                        $errors[] = 'DOB cannot be in the future';
-                    } elseif ($parsedDob->age < 5) {
-                        $errors[] = 'Member must be at least 5 years old';
-                    } else {
-                        $dob = $parsedDob->format('Y-m-d');
-                    }
+                    $dob = Carbon::parse($data['dob'])->format('Y-m-d');
                 } catch (\Exception $e) {
                     $errors[] = 'DOB is not a valid date (use YYYY-MM-DD)';
                 }
@@ -1824,10 +1821,7 @@ class UnitAdminController extends Controller
 
         $schemes->getCollection()->each(function ($scheme) use ($unitId) {
             $scheme->syncAllMemberDues($unitId);
-            $scheme->dues_count = $scheme->dues()->where(function ($sq) use ($unitId) {
-                $sq->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
-                   ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
-            })->count();
+            $scheme->dues_count = $scheme->enrolledDuesQuery($unitId)->count();
         });
 
         return view('unit-admin.schemes', [
@@ -1850,11 +1844,13 @@ class UnitAdminController extends Controller
         $request->validate([
             'name'         => 'required|string|max:150',
             'email'        => 'nullable|email|max:150',
-            'phone'        => 'required|string|max:20',
-            'dob'          => 'nullable|date',
+            'phone'        => ['required', 'digits:10'],
+            'dob'          => 'required|date',
             'organization' => 'nullable|string|max:150',
             'address'      => 'nullable|string|max:500',
             'photo'        => 'nullable|image|max:2048',
+        ], [
+            'phone.digits' => 'Phone number must be 10 digits.',
         ]);
 
         $photoPath = null;
@@ -1910,6 +1906,10 @@ class UnitAdminController extends Controller
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
             'third_party_member_ids.*' => 'exists:scheme_third_party_members,id',
+            'tp_phone'               => ['nullable', 'digits:10'],
+            'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
+        ], [
+            'tp_phone.digits' => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -1984,6 +1984,10 @@ class UnitAdminController extends Controller
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
             'third_party_member_ids.*' => 'exists:scheme_third_party_members,id',
+            'tp_phone'               => ['nullable', 'digits:10'],
+            'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
+        ], [
+            'tp_phone.digits' => 'Third-party phone number must be 10 digits.',
         ]);
 
         $scheme = \App\Models\Scheme::where('created_by', Auth::id())
@@ -2116,11 +2120,7 @@ class UnitAdminController extends Controller
 
         $scheme->syncAllMemberDues($unitId);
 
-        $dues = $scheme->dues()
-            ->where(function ($q) use ($unitId) {
-                $q->whereHas('memberProfile', fn($q2) => $q2->where('unit_id', $unitId))
-                  ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
-            })
+        $dues = $scheme->enrolledDuesQuery($unitId)
             ->with(['memberProfile.user', 'memberProfile.unit', 'thirdPartyMember.unit'])
             ->orderBy('due_date')
             ->orderBy('id')
@@ -2176,6 +2176,14 @@ class UnitAdminController extends Controller
                   ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
             })
             ->findOrFail($request->due_id);
+
+        if (empty($due->third_party_member_id)) {
+            return back()->with('error', 'Only third-party members\' dues can be manually marked as paid.');
+        }
+
+        if ($due->status === 'PAID') {
+            return back()->with('error', 'This due is already marked as paid.');
+        }
 
         $due->update([
             'status'         => 'PAID',

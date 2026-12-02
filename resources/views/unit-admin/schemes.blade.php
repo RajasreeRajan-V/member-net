@@ -404,7 +404,7 @@
         </div>
         <div class="fg">
           <label>Phone Number <span style="color:var(--red)">*</span></label>
-          <input type="text" id="tp_phone" name="phone" placeholder="9845002001" maxlength="10" required>
+          <input type="text" id="tp_phone" name="phone" placeholder="9845002001" maxlength="10" inputmode="numeric" pattern="\d{10}" title="Phone number must be 10 digits" oninput="this.value = this.value.replace(/\D/g, '').slice(0, 10)" required>
         </div>
         <div class="fg">
           <label>Email (optional)</label>
@@ -412,7 +412,7 @@
         </div>
         <div class="fg">
           <label>Date of Birth</label>
-          <input type="date" id="tp_dob" name="dob">
+          <input type="date" id="tp_dob" name="dob" required>
         </div>
         <div class="fg">
           <label>Shop Name</label>

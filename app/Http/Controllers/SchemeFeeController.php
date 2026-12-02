@@ -200,11 +200,14 @@ class SchemeFeeController extends Controller
         $profile = $this->profileOrFail();
         $this->syncSchemeFees($profile);
 
-        // ── CHANGED: exclude dues belonging to deactivated schemes ──
+        // ── CHANGED: exclude dues belonging to deactivated or unenrolled schemes ──
         $dues = SchemeFeeDue::with('scheme')
             ->where('member_profile_id', $profile->id)
             ->whereIn('status', ['DUE', 'OVERDUE'])
-            ->whereHas('scheme', fn ($q) => $q->where('is_active', true))
+            ->whereHas('scheme', function ($q) use ($profile) {
+                $q->where('is_active', true)
+                  ->whereHas('members', fn ($sq) => $sq->where('member_profiles.id', $profile->id));
+            })
             ->orderBy('due_date')
             ->get();
 

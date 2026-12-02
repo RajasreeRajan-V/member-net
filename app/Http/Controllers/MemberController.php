@@ -45,16 +45,7 @@ class MemberController extends Controller
                 Rule::unique('users', 'email')->withoutTrashed()->where(fn($q) => $q->where('role', 'member')),
             ],
             'phone'        => ['required', 'digits:10', Rule::unique('users', 'phone')->withoutTrashed()],
-            'dob'          => [
-                'required',
-                'date',
-                'before:today',
-                function ($attribute, $value, $fail) {
-                    if (Carbon::parse($value)->age < 5) {
-                        $fail('You must be at least 5 years old.');
-                    }
-                }
-            ],
+            'dob'          => 'required|date',
             'photo'           => 'required|string',
             'organization'    => 'required|string',
             'address'         => 'required|string|max:500',
@@ -129,7 +120,7 @@ class MemberController extends Controller
             'district_id'     => null,
             'state_id'        => $request->state_id ?? State::fixed()?->id ?? 1,
             'status'          => 'PENDING',
-            'dob'             => $request->dob,
+            'dob'             => $request->dob ?: null,
             'organization'    => $request->organization,
             'address'         => $request->address,
             'photo'           => $photoPath,
