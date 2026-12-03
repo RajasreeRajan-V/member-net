@@ -25,8 +25,7 @@ class SchemeFeeController extends Controller
     // controller's endpoints work standalone regardless of call order.
     private function syncSchemeFees(MemberProfile $profile): void
     {
-        $monthYear = Carbon::now()->format('Y-m');
-        $today     = Carbon::today();
+        $today = Carbon::today();
 
         Scheme::where('is_active', true)
             ->whereDate('start_date', '<=', $today)
@@ -35,28 +34,7 @@ class SchemeFeeController extends Controller
             })
             ->whereHas('members', fn ($q) => $q->where('member_profiles.id', $profile->id))
             ->get()
-            ->each(function ($scheme) use ($profile, $monthYear) {
-                $exists = SchemeFeeDue::where('scheme_id', $scheme->id)
-                    ->where('member_profile_id', $profile->id)
-                    ->where('month_year', $monthYear)
-                    ->exists();
-
-                if (!$exists) {
-                    SchemeFeeDue::create([
-                        'scheme_id'         => $scheme->id,
-                        'member_profile_id' => $profile->id,
-                        'amount'            => $scheme->amount,
-                        'due_date'          => Carbon::now()->startOfMonth()->addDays(9),
-                        'status'            => 'DUE',
-                        'month_year'        => $monthYear,
-                    ]);
-                }
-            });
-
-        SchemeFeeDue::where('member_profile_id', $profile->id)
-            ->where('status', 'DUE')
-            ->whereDate('due_date', '<', Carbon::today())
-            ->update(['status' => 'OVERDUE']);
+            ->each(fn ($scheme) => $scheme->syncAllMemberDues());
     }
 
     // ─────────────────────────────────
@@ -124,9 +102,9 @@ class SchemeFeeController extends Controller
         $request->validate(['scheme_id' => 'required|string']);
 
         $profile = $this->profileOrFail();
-        $this->syncSchemeFees($profile);
 
-        $schemeId = (int) substr($request->scheme_id, 1); // strip "s"
+        $rawId    = trim((string) $request->scheme_id);
+        $schemeId = str_starts_with($rawId, 's') ? (int) substr($rawId, 1) : (int) $rawId;
 
         // ── CHANGED: reject if scheme is inactive ──
         $scheme = Scheme::where('id', $schemeId)->where('is_active', true)->first();
@@ -134,6 +112,8 @@ class SchemeFeeController extends Controller
         if (!$scheme) {
             return ApiResponse::error('Scheme not found or no longer active.', 404);
         }
+
+        $scheme->syncAllMemberDues();
 
         $perPage = (int) $request->query('limit', 20);
         $page    = (int) $request->query('page', 1);

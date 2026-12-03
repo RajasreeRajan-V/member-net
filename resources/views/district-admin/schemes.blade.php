@@ -134,14 +134,18 @@
         <div class="fg">
           <label>Start Date</label>
           <input type="date" name="start_date" id="create_start_date"
+                 min="{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}"
                  value="{{ old('form_type') === 'create_scheme' ? old('start_date') : '' }}"
-                 onchange="document.getElementById('create_end_date').min = this.value;"
+                 onchange="document.getElementById('create_end_date').min = this.value || '{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}';"
                  required>
+          @error('start_date') <span style="color:var(--red);font-size:11px;">{{ $message }}</span> @enderror
         </div>
         <div class="fg">
           <label>End Date (optional)</label>
           <input type="date" name="end_date" id="create_end_date"
+                 min="{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}"
                  value="{{ old('form_type') === 'create_scheme' ? old('end_date') : '' }}">
+          @error('end_date') <span style="color:var(--red);font-size:11px;">{{ $message }}</span> @enderror
         </div>
 
         <div class="fg s2">

@@ -137,7 +137,7 @@ class FeePaymentController extends Controller
     private function syncSchemeFees(MemberProfile $profile): void
     {
         $monthYear = Carbon::now()->format('Y-m');
-        $today     = Carbon::today();
+        $today = Carbon::today();
 
         Scheme::where('is_active', true)
             ->whereDate('start_date', '<=', $today)
@@ -146,33 +146,7 @@ class FeePaymentController extends Controller
             })
             ->whereHas('members', fn ($q) => $q->where('member_profiles.id', $profile->id))
             ->get()
-            ->each(function ($scheme) use ($profile, $monthYear) {
-                $exists = SchemeFeeDue::where('scheme_id', $scheme->id)
-                    ->where('member_profile_id', $profile->id)
-                    ->where('month_year', $monthYear)
-                    ->exists();
-
-                if ($exists) return;
-
-                try {
-                    SchemeFeeDue::create([
-                        'scheme_id'         => $scheme->id,
-                        'member_profile_id' => $profile->id,
-                        'amount'            => $scheme->amount,
-                        'due_date'          => Carbon::now()->startOfMonth()->addDays(9),
-                        'status'            => 'DUE',
-                        'month_year'        => $monthYear,
-                    ]);
-                } catch (QueryException $e) {
-                    // A parallel request already created this row — safe to ignore
-                    if (!$this->isDuplicateError($e)) throw $e;
-                }
-            });
-
-        SchemeFeeDue::where('member_profile_id', $profile->id)
-            ->where('status', 'DUE')
-            ->whereDate('due_date', '<', Carbon::today())
-            ->update(['status' => 'OVERDUE']);
+            ->each(fn ($scheme) => $scheme->syncAllMemberDues());
     }
 
     // ─────────────────────────────────
@@ -521,7 +495,14 @@ class FeePaymentController extends Controller
             return ApiResponse::error('This due has already been paid.', 400);
         }
 
-        $due->update(['status' => 'PAID', 'paid_date' => Carbon::today()]);
+        $due->update([
+            'status'         => 'PAID',
+            'paid_date'      => Carbon::today(),
+            'payment_method' => $request->payment_method,
+            'notes'          => $request->gateway_transaction_id
+                ? 'Txn Ref: ' . $request->gateway_transaction_id
+                : 'Paid via Mobile App',
+        ]);
 
         $tx = PaymentTransaction::create([
             'user_id'                => auth()->id(),

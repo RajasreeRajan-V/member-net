@@ -50,7 +50,7 @@
             </td>
 
             <td style="color:var(--text-dim);min-width:150px;">
-              <div>₹{{ number_format(min($c->raised_amount, $c->target_amount)) }} / ₹{{ number_format($c->target_amount) }}</div>
+              <div>₹{{ number_format($c->raised_amount) }} / ₹{{ number_format($c->target_amount) }}</div>
               <div style="height:5px;background:var(--border);border-radius:5px;margin:5px 0 3px;overflow:hidden;">
                 <div style="height:100%;width:{{ $pct }}%;background:var(--green);border-radius:5px;"></div>
               </div>

@@ -594,14 +594,16 @@ class DistrictAdminContentController extends Controller
         ]);
     }
 
-    private function schemeRules(): array
+    private function schemeRules(bool $isCreate = false): array
     {
         return [
             'title'           => 'required|string|max:200',
             'description'     => 'nullable|string',
             'amount'          => ['required', 'numeric', 'min:0.01', 'max:9999999', 'regex:/^\d{1,7}(\.\d{1,2})?$/'],
             'duration_months' => 'required|integer|min:1|max:360',
-            'start_date'      => 'required|date',
+            'start_date'      => $isCreate
+                ? ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()]
+                : 'required|date',
             'end_date'        => 'nullable|date|after_or_equal:start_date',
             'member_ids'      => 'required|array|min:1',
             'member_ids.*'    => 'exists:member_profiles,id',
@@ -611,8 +613,9 @@ class DistrictAdminContentController extends Controller
     private function schemeMessages(): array
     {
         return [
-            'member_ids.required'  => 'Select at least one member for this scheme.',
-            'title.max'            => 'Title cannot exceed 200 characters.',
+            'member_ids.required'       => 'Select at least one member for this scheme.',
+            'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'title.max'                 => 'Title cannot exceed 200 characters.',
             'amount.max'           => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'         => 'Enter a valid amount with up to 7 digits.',
             'duration_months.max'  => 'Duration cannot exceed 360 months (30 years).',
@@ -621,7 +624,7 @@ class DistrictAdminContentController extends Controller
 
     public function storeScheme(Request $request)
     {
-        $request->validate($this->schemeRules(), $this->schemeMessages());
+        $request->validate($this->schemeRules(true), $this->schemeMessages());
 
         $validMemberIds = MemberProfile::where('district_id', $this->myDistrictId())
             ->whereIn('id', $request->member_ids)->pluck('id');

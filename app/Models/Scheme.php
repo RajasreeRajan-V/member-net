@@ -71,6 +71,30 @@ class Scheme extends Model
     }
 
     /**
+     * Compute the due date for a given month based on the scheme's start_date day
+     * (clamped to the month's length and within [start_date, end_date]).
+     */
+    public function computeDueDateForMonth(Carbon $monthDate): Carbon
+    {
+        $startDate = $this->start_date ? Carbon::parse($this->start_date)->startOfDay() : $monthDate->copy()->startOfMonth();
+        $day       = min($startDate->day, $monthDate->daysInMonth);
+        $dueDate   = $monthDate->copy()->startOfMonth()->day($day);
+
+        if ($dueDate->lt($startDate)) {
+            $dueDate = $startDate->copy();
+        }
+
+        if ($this->end_date) {
+            $endDate = Carbon::parse($this->end_date)->startOfDay();
+            if ($dueDate->gt($endDate)) {
+                $dueDate = $endDate->copy();
+            }
+        }
+
+        return $dueDate;
+    }
+
+    /**
      * Generate any missing monthly SchemeFeeDue rows for ALL enrolled members
      * (both registered members and third-party members) across the scheme duration,
      * and remove unpaid dues belonging to members no longer enrolled.
@@ -132,13 +156,25 @@ class Scheme extends Model
             ->mapWithKeys(fn($d) => [$d->third_party_member_id . '|' . $d->month_year => true])
             ->all();
 
-        $inserts = [];
+        $inserts         = [];
+        $validMonthYears = [];
 
         for ($m = 0; $m < $duration; $m++) {
-            $monthDate = $startDate->copy()->addMonthsNoOverflow($m);
-            $monthYear = $monthDate->format('Y-m');
-            $dueDate   = $monthDate->copy()->startOfMonth()->addDays(9);
+            $monthDate         = $startDate->copy()->addMonthsNoOverflow($m);
+            $monthYear         = $monthDate->format('Y-m');
+            $validMonthYears[] = $monthYear;
+            $dueDate           = $this->computeDueDateForMonth($monthDate);
             $status    = $dueDate->lt($today) ? 'OVERDUE' : 'DUE';
+
+            // Keep existing unpaid dues for this month_year aligned with the computed due_date
+            SchemeFeeDue::where('scheme_id', $this->id)
+                ->where('month_year', $monthYear)
+                ->whereIn('status', ['DUE', 'OVERDUE'])
+                ->whereDate('due_date', '!=', $dueDate->toDateString())
+                ->update([
+                    'due_date' => $dueDate->toDateString(),
+                    'status'   => $status,
+                ]);
 
             foreach ($regIds as $memberProfileId) {
                 $key = $memberProfileId . '|' . $monthYear;
@@ -181,6 +217,14 @@ class Scheme extends Model
             foreach (array_chunk($inserts, 200) as $chunk) {
                 SchemeFeeDue::insertOrIgnore($chunk);
             }
+        }
+
+        // Remove any unpaid dues whose month_year falls outside [start_date, start_date + duration_months)
+        if (!empty($validMonthYears)) {
+            SchemeFeeDue::where('scheme_id', $this->id)
+                ->whereIn('status', ['DUE', 'OVERDUE'])
+                ->whereNotIn('month_year', $validMonthYears)
+                ->delete();
         }
 
         // Flip any past-due 'DUE' rows to 'OVERDUE'
@@ -292,6 +336,34 @@ class Scheme extends Model
             ->orderBy('due_date')
             ->orderBy('id')
             ->get();
+
+        // Backfill display fields for legacy mobile app payments from PaymentTransaction if missing on SchemeFeeDue
+        $paidDueIds = $dues->where('status', 'PAID')->pluck('id');
+        if ($paidDueIds->isNotEmpty()) {
+            $txByRef = PaymentTransaction::where('type', 4)
+                ->where('status', 'SUCCESS')
+                ->whereIn('reference_id', $paidDueIds->map(fn($id) => 'si' . $id)->all())
+                ->get()
+                ->keyBy('reference_id');
+
+            foreach ($dues as $due) {
+                if ($due->status !== 'PAID') {
+                    continue;
+                }
+                $tx = $txByRef->get('si' . $due->id);
+                if (!$due->paid_date) {
+                    $due->paid_date = $tx?->paid_date ?? $due->updated_at;
+                }
+                if (!$due->payment_method && $tx?->method) {
+                    $due->payment_method = $tx->method;
+                }
+                if (!$due->notes) {
+                    $due->notes = $tx?->gateway_transaction_id
+                        ? 'Txn Ref: ' . $tx->gateway_transaction_id
+                        : ($tx ? 'Paid via Mobile App' : null);
+                }
+            }
+        }
 
         $memberInfo = (object) [
             'id'             => $profile->id,

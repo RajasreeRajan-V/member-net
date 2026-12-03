@@ -1900,7 +1900,7 @@ class UnitAdminController extends Controller
             'description'            => 'nullable|string',
             'amount'                 => 'required|numeric|min:0.01',
             'duration_months'        => 'required|integer|min:1',
-            'start_date'             => 'required|date',
+            'start_date'             => ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()],
             'end_date'               => 'nullable|date|after_or_equal:start_date',
             'member_ids'             => 'nullable|array',
             'member_ids.*'           => 'exists:member_profiles,id',
@@ -1909,7 +1909,8 @@ class UnitAdminController extends Controller
             'tp_phone'               => ['nullable', 'digits:10'],
             'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
-            'tp_phone.digits' => 'Third-party phone number must be 10 digits.',
+            'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -1987,7 +1988,8 @@ class UnitAdminController extends Controller
             'tp_phone'               => ['nullable', 'digits:10'],
             'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
-            'tp_phone.digits' => 'Third-party phone number must be 10 digits.',
+            'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
         $scheme = \App\Models\Scheme::where('created_by', Auth::id())
@@ -2176,10 +2178,6 @@ class UnitAdminController extends Controller
                   ->orWhereHas('thirdPartyMember', fn($q3) => $q3->where('unit_id', $unitId));
             })
             ->findOrFail($request->due_id);
-
-        if (empty($due->third_party_member_id)) {
-            return back()->with('error', 'Only third-party members\' dues can be manually marked as paid.');
-        }
 
         if ($due->status === 'PAID') {
             return back()->with('error', 'This due is already marked as paid.');

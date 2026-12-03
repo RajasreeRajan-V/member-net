@@ -2706,7 +2706,7 @@ public function updateMember(Request $request)
             'description'            => 'nullable|string',
             'amount'                 => ['required', 'numeric', 'min:0.01', 'max:9999999', 'regex:/^\d{1,7}(\.\d{1,2})?$/'],
             'duration_months'        => 'required|integer|min:1|max:360',
-            'start_date'             => 'required|date',
+            'start_date'             => ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()],
             'end_date'               => 'nullable|date|after_or_equal:start_date',
             'member_ids'             => 'nullable|array',
             'member_ids.*'           => 'exists:member_profiles,id',
@@ -2718,8 +2718,9 @@ public function updateMember(Request $request)
             'title.max'           => 'Title cannot exceed 200 characters.',
             'amount.max'          => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'        => 'Enter a valid amount with up to 7 digits.',
-            'duration_months.max' => 'Duration cannot exceed 360 months (30 years).',
-            'tp_phone.digits'     => 'Third-party phone number must be 10 digits.',
+            'duration_months.max'       => 'Duration cannot exceed 360 months (30 years).',
+            'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -2793,8 +2794,9 @@ public function updateMember(Request $request)
             'title.max'           => 'Title cannot exceed 200 characters.',
             'amount.max'          => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'        => 'Enter a valid amount with up to 7 digits.',
-            'duration_months.max' => 'Duration cannot exceed 360 months (30 years).',
-            'tp_phone.digits'     => 'Third-party phone number must be 10 digits.',
+            'duration_months.max'       => 'Duration cannot exceed 360 months (30 years).',
+            'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
         $selectedRegistered = $request->input('member_ids', []);
@@ -2961,10 +2963,6 @@ public function updateMember(Request $request)
         ]);
 
         $due = \App\Models\SchemeFeeDue::findOrFail($request->due_id);
-
-        if (empty($due->third_party_member_id)) {
-            return back()->with('error', 'Only third-party members\' dues can be manually marked as paid.');
-        }
 
         if ($due->status === 'PAID') {
             return back()->with('error', 'This due is already marked as paid.');

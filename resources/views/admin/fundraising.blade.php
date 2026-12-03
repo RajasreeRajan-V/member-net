@@ -86,7 +86,7 @@
               </td>
 
               <td style="color:var(--text-dim)">
-                <div>₹{{ number_format(min($c->raised_amount, $c->target_amount)) }} / ₹{{ number_format($c->target_amount) }}</div>
+                <div>₹{{ number_format($c->raised_amount) }} / ₹{{ number_format($c->target_amount) }}</div>
                 <div style="font-size:10px;">
                   {{ $pct }}% funded
                 </div>

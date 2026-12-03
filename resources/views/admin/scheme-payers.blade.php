@@ -410,12 +410,10 @@
             <td>
               @if($due->status === 'PAID')
                 <span style="font-size:11px;color:var(--text-dim);"><i class="fas fa-lock" style="margin-right:4px;"></i>Settled</span>
-              @elseif($isTp)
+              @else
                 <button type="button" class="btn bp bsm" onclick="openRecordPaymentModal({{ $due->id }}, '{{ addslashes($payerName) }}', '{{ $due->due_date->format('M Y') }}', '{{ number_format($due->amount, 2) }}')" style="font-size:11px;padding:4px 8px;">
                   <i class="fas fa-check-circle"></i> Mark Paid
                 </button>
-              @else
-                <span style="font-size:11px;color:var(--text-dim);" title="Registered members pay via the mobile app"><i class="fas fa-mobile-alt" style="margin-right:4px;"></i>App Payment</span>
               @endif
             </td>
           </tr>
