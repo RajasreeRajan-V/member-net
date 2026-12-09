@@ -86,7 +86,7 @@
       Registrations
       <span style="font-size:10px;color:var(--text-dim);
                    font-weight:400;margin-left:4px;">
-        ({{ $registrations->count() }} total)
+        ({{ $registrations->total() }} total)
       </span>
     </div>
     <a href="{{ route('admin.events') }}"
@@ -185,6 +185,9 @@
         @endforelse
       </tbody>
     </table>
+  </div>
+  <div style="margin-top:16px;">
+    {{ $registrations->appends(request()->query())->links('pagination.custom') }}
   </div>
 </div>
 

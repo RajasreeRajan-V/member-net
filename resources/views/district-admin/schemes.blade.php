@@ -129,14 +129,13 @@
         </div>
         <div class="fg">
           <label>Duration (Months, max 360)</label>
-          <input type="number" min="1" max="360" name="duration_months" value="{{ old('form_type') === 'create_scheme' ? old('duration_months') : '' }}" required>
+          <input type="number" min="1" max="360" name="duration_months" id="create_duration_months" value="{{ old('form_type') === 'create_scheme' ? old('duration_months') : '' }}" required>
         </div>
         <div class="fg">
           <label>Start Date</label>
           <input type="date" name="start_date" id="create_start_date"
                  min="{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}"
                  value="{{ old('form_type') === 'create_scheme' ? old('start_date') : '' }}"
-                 onchange="document.getElementById('create_end_date').min = this.value || '{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}';"
                  required>
           @error('start_date') <span style="color:var(--red);font-size:11px;">{{ $message }}</span> @enderror
         </div>
@@ -145,6 +144,7 @@
           <input type="date" name="end_date" id="create_end_date"
                  min="{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}"
                  value="{{ old('form_type') === 'create_scheme' ? old('end_date') : '' }}">
+          <span id="create_end_date_error" style="color:var(--red);font-size:11px;display:none;"></span>
           @error('end_date') <span style="color:var(--red);font-size:11px;">{{ $message }}</span> @enderror
         </div>
 
@@ -251,6 +251,9 @@
           <input type="date" name="end_date" id="edit_end_date"
                  value="{{ old('form_type') === 'edit_scheme' ? old('end_date') : '' }}">
         </div>
+        <div class="fg s2" id="edit_date_locked_note" style="display:none;margin-top:-6px;">
+          <span style="color:var(--text-dim);font-size:11px;"><i class="fas fa-lock" style="margin-right:4px;"></i>Scheme dates cannot be edited once the scheme has overdue dues.</span>
+        </div>
 
         <div class="fg s2">
           <label>
@@ -345,9 +348,20 @@ function editScheme(id) {
       document.getElementById('edit_description').value = data.description ?? '';
       document.getElementById('edit_amount').value = data.amount;
       document.getElementById('edit_duration_months').value = data.duration_months;
-      document.getElementById('edit_start_date').value = data.start_date_raw;
-      document.getElementById('edit_end_date').min = data.start_date_raw;
-      document.getElementById('edit_end_date').value = data.end_date_raw ?? '';
+      const editStartEl = document.getElementById('edit_start_date');
+      const editEndEl = document.getElementById('edit_end_date');
+      const lockNoteEl = document.getElementById('edit_date_locked_note');
+      const locked = Boolean(data.date_locked);
+      editStartEl.value = data.start_date_raw;
+      editEndEl.min = data.start_date_raw;
+      editEndEl.value = data.end_date_raw ?? '';
+      editStartEl.readOnly = locked;
+      editEndEl.readOnly = locked;
+      editStartEl.style.pointerEvents = locked ? 'none' : '';
+      editEndEl.style.pointerEvents = locked ? 'none' : '';
+      editStartEl.style.opacity = locked ? '0.65' : '';
+      editEndEl.style.opacity = locked ? '0.65' : '';
+      if (lockNoteEl) lockNoteEl.style.display = locked ? 'block' : 'none';
 
       const assignedIds = (data.member_ids || []).map(String);
       document.querySelectorAll('#edit_member_list input[type="checkbox"]').forEach(cb => {
@@ -385,7 +399,118 @@ function viewSchemeMembers(id) {
     .catch(() => alert('Failed to load member list!'));
 }
 
+function addMonthsNoOverflow(dateStr, months) {
+  if (!dateStr || !months || months < 1) return '';
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const targetMonthIndex = (m - 1) + months;
+  const targetYear = y + Math.floor(targetMonthIndex / 12);
+  const targetMonth = ((targetMonthIndex % 12) + 12) % 12;
+  const daysInTargetMonth = new Date(targetYear, targetMonth + 1, 0).getDate();
+  const clampedDay = Math.min(d, daysInTargetMonth);
+  return `${targetYear}-${String(targetMonth + 1).padStart(2, '0')}-${String(clampedDay).padStart(2, '0')}`;
+}
+
+function initCreateSchemeEndDateSync() {
+  const durationEl = document.getElementById('create_duration_months');
+  const startEl = document.getElementById('create_start_date');
+  const endEl = document.getElementById('create_end_date');
+  const errEl = document.getElementById('create_end_date_error');
+  if (!durationEl || !startEl || !endEl) return;
+
+  const showErr = (msg) => {
+    if (!errEl) return;
+    if (msg) {
+      errEl.textContent = msg;
+      errEl.style.display = 'block';
+    } else {
+      errEl.textContent = '';
+      errEl.style.display = 'none';
+    }
+  };
+
+  const syncEndDate = () => {
+    const startVal = startEl.value;
+    const months = parseInt(durationEl.value, 10);
+    endEl.min = startVal || '{{ \Carbon\Carbon::today()->subMonthsNoOverflow(6)->toDateString() }}';
+
+    if (startVal && Number.isInteger(months) && months >= 1) {
+      const maxEnd = addMonthsNoOverflow(startVal, months);
+      endEl.max = maxEnd;
+      endEl.value = maxEnd;
+      showErr('');
+    } else {
+      endEl.removeAttribute('max');
+      showErr('');
+    }
+  };
+
+  const validateEndDate = () => {
+    const startVal = startEl.value;
+    const months = parseInt(durationEl.value, 10);
+    const endVal = endEl.value;
+    if (!endVal) {
+      showErr('');
+      return;
+    }
+    if (startVal && endVal < startVal) {
+      showErr('End date cannot be earlier than start date.');
+      endEl.value = startVal;
+      return;
+    }
+    if (startVal && Number.isInteger(months) && months >= 1) {
+      const maxEnd = addMonthsNoOverflow(startVal, months);
+      if (endVal > maxEnd) {
+        showErr(`End date cannot exceed ${months} month(s) from start date (max ${maxEnd}).`);
+        endEl.value = maxEnd;
+        return;
+      }
+    }
+    showErr('');
+  };
+
+  durationEl.addEventListener('input', syncEndDate);
+  durationEl.addEventListener('change', syncEndDate);
+  startEl.addEventListener('change', syncEndDate);
+  endEl.addEventListener('input', validateEndDate);
+  endEl.addEventListener('change', validateEndDate);
+
+  if (startEl.value && Number.isInteger(parseInt(durationEl.value, 10)) && parseInt(durationEl.value, 10) >= 1) {
+    endEl.min = startEl.value;
+    endEl.max = addMonthsNoOverflow(startEl.value, parseInt(durationEl.value, 10));
+  }
+}
+
+function initEditSchemeEndDateSync() {
+  const durationEl = document.getElementById('edit_duration_months');
+  const startEl = document.getElementById('edit_start_date');
+  const endEl = document.getElementById('edit_end_date');
+  if (!durationEl || !startEl || !endEl) return;
+
+  const syncEditEndDate = () => {
+    const startVal = startEl.value;
+    const months = parseInt(durationEl.value, 10);
+    if (startVal) {
+      endEl.min = startVal;
+    }
+    if (startVal && Number.isInteger(months) && months >= 1) {
+      const maxEnd = addMonthsNoOverflow(startVal, months);
+      endEl.max = maxEnd;
+      endEl.value = maxEnd;
+    }
+  };
+
+  durationEl.addEventListener('input', syncEditEndDate);
+  durationEl.addEventListener('change', syncEditEndDate);
+  startEl.addEventListener('change', () => {
+    if (!startEl.readOnly) {
+      syncEditEndDate();
+    }
+  });
+}
+
 document.addEventListener('DOMContentLoaded', function () {
+  initCreateSchemeEndDateSync();
+  initEditSchemeEndDateSync();
   @if ($errors->any())
     @if (old('form_type') === 'create_scheme')
       om('createSchemeModal');

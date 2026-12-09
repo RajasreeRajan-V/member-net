@@ -80,6 +80,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $districtAdmins->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 

@@ -83,7 +83,7 @@ class DistrictAdminController extends Controller
         $districtId = $this->myDistrictId();
 
         return view('district-admin.units', [
-            'units'    => Unit::where('district_id', $districtId)->withCount('memberProfiles')->get(),
+            'units'    => Unit::where('district_id', $districtId)->withCount('memberProfiles')->paginate(20),
             'district' => District::with('state')->find($districtId),
         ]);
     }
@@ -172,7 +172,7 @@ class DistrictAdminController extends Controller
             'unitAdmins' => UnitAdmin::with(['user', 'unit'])
                 ->whereHas('unit', fn($q) => $q->where('district_id', $districtId))
                 ->latest('id')
-                ->get(),
+                ->paginate(20),
             'units' => Unit::where('district_id', $districtId)->doesntHave('unitAdmin')->get(),
         ]);
     }
@@ -895,7 +895,7 @@ class DistrictAdminController extends Controller
         if ($request->filled('payment_type')) $query->where('payment_type', $request->payment_type);
 
         return view('district-admin.payments', [
-            'payments'     => $query->get(),
+            'payments'     => $query->paginate(20)->withQueryString(),
             'district'     => District::find($districtId),
             'totalRevenue' => Payment::whereIn('user_id', $districtUserIds)->where('status', 'SUCCESS')->sum('amount'),
             'pendingCount' => Payment::whereIn('user_id', $districtUserIds)->where('status', 'PENDING')->count(),

@@ -301,8 +301,9 @@ class DistrictAdminContentController extends Controller
         $registrations = EventRegistration::with('user')
             ->where('event_id', $id)
             ->whereIn('user_id', $profiles->keys())
-            ->get()
-            ->each(fn($reg) => $reg->setRelation('memberProfile', $profiles->get($reg->user_id)));
+            ->latest()
+            ->paginate(20);
+        $registrations->getCollection()->each(fn($reg) => $reg->setRelation('memberProfile', $profiles->get($reg->user_id)));
 
         return view('district-admin.event-registrations', compact('event', 'registrations'));
     }
@@ -594,7 +595,7 @@ class DistrictAdminContentController extends Controller
         ]);
     }
 
-    private function schemeRules(bool $isCreate = false): array
+    private function schemeRules(bool $isCreate = false, ?string $maxEndDate = null): array
     {
         return [
             'title'           => 'required|string|max:200',
@@ -604,7 +605,12 @@ class DistrictAdminContentController extends Controller
             'start_date'      => $isCreate
                 ? ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()]
                 : 'required|date',
-            'end_date'        => 'nullable|date|after_or_equal:start_date',
+            'end_date'        => array_filter([
+                'nullable',
+                'date',
+                'after_or_equal:start_date',
+                ($isCreate && $maxEndDate) ? 'before_or_equal:' . $maxEndDate : null,
+            ]),
             'member_ids'      => 'required|array|min:1',
             'member_ids.*'    => 'exists:member_profiles,id',
         ];
@@ -615,6 +621,7 @@ class DistrictAdminContentController extends Controller
         return [
             'member_ids.required'       => 'Select at least one member for this scheme.',
             'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'end_date.before_or_equal'  => 'End date cannot exceed the specified duration from the start date.',
             'title.max'                 => 'Title cannot exceed 200 characters.',
             'amount.max'           => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
             'amount.regex'         => 'Enter a valid amount with up to 7 digits.',
@@ -624,7 +631,18 @@ class DistrictAdminContentController extends Controller
 
     public function storeScheme(Request $request)
     {
-        $request->validate($this->schemeRules(true), $this->schemeMessages());
+        $maxEndDate = null;
+        if ($request->filled('start_date') && is_numeric($request->duration_months) && (int) $request->duration_months >= 1) {
+            try {
+                $maxEndDate = Carbon::parse($request->start_date)
+                    ->addMonthsNoOverflow((int) $request->duration_months)
+                    ->toDateString();
+            } catch (\Throwable $e) {
+                $maxEndDate = null;
+            }
+        }
+
+        $request->validate($this->schemeRules(true, $maxEndDate), $this->schemeMessages());
 
         $validMemberIds = MemberProfile::where('district_id', $this->myDistrictId())
             ->whereIn('id', $request->member_ids)->pluck('id');
@@ -641,6 +659,7 @@ class DistrictAdminContentController extends Controller
         ]);
 
         $scheme->members()->sync($validMemberIds);
+        $scheme->syncAllMemberDues();
 
         return back()->with('success', 'Scheme created successfully! Applied to ' . $validMemberIds->count() . ' selected member(s).');
     }
@@ -651,19 +670,41 @@ class DistrictAdminContentController extends Controller
 
         $scheme = Scheme::where('created_by', Auth::id())->findOrFail($request->id);
 
+        $dateLocked      = $scheme->isDateLocked();
+        $durationChanged = (int) $request->duration_months !== (int) $scheme->duration_months;
+
+        if ($dateLocked) {
+            $storedStart = $scheme->start_date?->format('Y-m-d');
+            $storedEnd   = $scheme->end_date?->format('Y-m-d');
+            $reqEnd      = $request->filled('end_date') ? Carbon::parse($request->end_date)->format('Y-m-d') : null;
+
+            if ($request->start_date !== $storedStart || (!$durationChanged && $reqEnd !== $storedEnd)) {
+                return back()
+                    ->withErrors(['start_date' => 'Scheme dates cannot be edited once the scheme has overdue dues.'])
+                    ->withInput();
+            }
+        }
+
+        $calculatedEnd = $scheme->start_date
+            ? Carbon::parse($scheme->start_date)->addMonthsNoOverflow((int) $request->duration_months)->toDateString()
+            : $request->end_date;
+
         $scheme->update([
             'title'           => $request->title,
             'description'     => $request->description,
             'amount'          => $request->amount,
             'duration_months' => $request->duration_months,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
+            'start_date'      => $dateLocked ? $scheme->start_date : $request->start_date,
+            'end_date'        => $dateLocked
+                ? ($durationChanged ? $calculatedEnd : $scheme->end_date)
+                : $request->end_date,
         ]);
 
         $validMemberIds = MemberProfile::where('district_id', $this->myDistrictId())
             ->whereIn('id', $request->member_ids)->pluck('id');
 
         $scheme->members()->sync($validMemberIds);
+        $scheme->syncAllMemberDues();
 
         return back()->with('success', 'Scheme updated successfully! Now applies to ' . $validMemberIds->count() . ' selected member(s).');
     }
@@ -684,6 +725,7 @@ class DistrictAdminContentController extends Controller
     'duration_months' => $scheme->duration_months,
     'start_date_raw'  => $scheme->start_date?->format('Y-m-d'),
     'end_date_raw'    => $scheme->end_date?->format('Y-m-d'),
+    'date_locked'     => $scheme->isDateLocked(),
     'is_active'       => $scheme->is_active,
     'member_ids'      => $scheme->members->pluck('id'),
     'members'         => $scheme->members->map(fn($m) => [
@@ -728,6 +770,8 @@ class DistrictAdminContentController extends Controller
         if (!$scheme) {
             return redirect()->route('district-admin.schemes')->with('error', 'Scheme not found!');
         }
+
+        $scheme->syncAllMemberDues();
 
         $dues = $scheme->dues()
             ->whereHas('memberProfile', function ($q) use ($districtId, $scheme) {
@@ -850,12 +894,22 @@ class DistrictAdminContentController extends Controller
             return redirect()->route('district-admin.other-fees')->with('error', 'Fee not found!');
         }
 
-        $payments = $fee->payments()
-            ->whereHas('memberProfile', fn($q) => $q->where('district_id', $districtId))
-            ->with(['memberProfile.user', 'memberProfile.unit'])
-            ->get();
+        $baseQuery = $fee->payments()
+            ->whereHas('memberProfile', fn($q) => $q->where('district_id', $districtId));
 
-        return view('district-admin.other-fee-payers', ['fee' => $fee, 'payments' => $payments]);
+        $totalCount = (clone $baseQuery)->count();
+        $paidCount  = (clone $baseQuery)->where('status', 'PAID')->count();
+        $payments   = $baseQuery
+            ->with(['memberProfile.user', 'memberProfile.unit'])
+            ->latest()
+            ->paginate(20);
+
+        return view('district-admin.other-fee-payers', [
+            'fee'        => $fee,
+            'payments'   => $payments,
+            'totalCount' => $totalCount,
+            'paidCount'  => $paidCount,
+        ]);
     }
 
     // ═════════════════════════════════
