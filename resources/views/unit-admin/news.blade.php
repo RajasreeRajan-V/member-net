@@ -118,6 +118,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $news->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 {{-- ══ ADD NEWS MODAL ══ --}}

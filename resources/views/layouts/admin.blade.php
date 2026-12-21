@@ -1141,6 +1141,10 @@
    </a>
 
       <div class="ns">Analytics</div>
+      <a class="ni {{ request()->routeIs('admin.balance-sheet*') ? 'active' : '' }}"
+        href="{{ route('admin.balance-sheet') }}" onclick="closeSidebar()">
+        <i class="fas fa-balance-scale"></i>Balance Sheet
+      </a>
       <a class="ni {{ request()->routeIs('admin.reports*') ? 'active' : '' }}"
         href="{{ route('admin.reports') }}" onclick="closeSidebar()">
         <i class="fas fa-chart-bar"></i>Reports

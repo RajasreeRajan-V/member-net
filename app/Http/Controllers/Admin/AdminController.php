@@ -71,7 +71,7 @@ class AdminController extends Controller
             'states' => State::withCount([
                 'districts',
                 'units'
-            ])->get()
+            ])->paginate(20)
         ]);
     }
 
@@ -143,7 +143,7 @@ class AdminController extends Controller
         'districts'  => District::with('state')
             ->when($fixed, fn($q) => $q->where('state_id', $fixed->id))
             ->withCount('units')
-            ->get(),
+            ->paginate(20),
         'states'     => State::where('is_active', true)->get(),
     ]);
 }
@@ -254,7 +254,7 @@ public function updateDistrict(Request $request)
             'fixedState' => $fixed,
             'units'      => Unit::with('district.state')
                 ->latest()
-                ->get(),
+                ->paginate(20),
             'states'     => State::where('is_active', true)->get(),
             // Kerala districts, used to fill the dropdown when Kerala is fixed
             'districts'  => $fixed
@@ -329,7 +329,7 @@ public function updateDistrict(Request $request)
             'unitAdmins' => UnitAdmin::with([
                 'user',
                 'unit'
-            ])->latest('id')->get(),
+            ])->latest('id')->paginate(20),
             'units' => Unit::doesntHave('unitAdmin')->get(),
         ]);
     }
@@ -635,7 +635,7 @@ public function updateDistrict(Request $request)
     public function districtAdmins()
     {
         return view('admin.district-admins', [
-            'districtAdmins' => \App\Models\DistrictAdmin::with(['user', 'district.state'])->get(),
+            'districtAdmins' => \App\Models\DistrictAdmin::with(['user', 'district.state'])->paginate(20),
             'districts' => District::whereDoesntHave('districtAdmin')->with('state')->get(),
         ]);
     }
@@ -1857,20 +1857,21 @@ public function updateMember(Request $request)
 
     public function eventRegistrations($id)
     {
-        $event = Event::with(
-            'registrations.user',
-            'registrations.memberProfile.district',
-            'registrations.memberProfile.unit'
-        )->find($id);
+        $event = Event::find($id);
 
         if (!$event) {
             return redirect()->route('admin.events')
                 ->with('error', 'Event not found!');
         }
 
+        $registrations = $event->registrations()
+            ->with(['user', 'memberProfile.district', 'memberProfile.unit'])
+            ->latest()
+            ->paginate(20);
+
         return view('admin.event-registrations', [
             'event'         => $event,
-            'registrations' => $event->registrations,
+            'registrations' => $registrations,
         ]);
     }
 
@@ -2285,7 +2286,7 @@ public function updateMember(Request $request)
         if ($request->filled('date_from'))    $query->whereDate('created_at', '>=', $request->date_from);
         if ($request->filled('date_to'))      $query->whereDate('created_at', '<=', $request->date_to);
 
-        $payments = $query->get();
+        $payments = $query->paginate(20)->withQueryString();
 
         return view('admin.payments', [
             'payments'       => $payments,
@@ -2598,18 +2599,24 @@ public function updateMember(Request $request)
     // Optional: see who has/hasn't paid a given fee
     public function otherFeePayers($id)
     {
-        $fee = \App\Models\OtherFee::with([
-            'payments.memberProfile.user',
-            'payments.memberProfile.unit',
-        ])->find($id);
+        $fee = \App\Models\OtherFee::find($id);
 
         if (!$fee) {
             return redirect()->route('admin.other-fees')->with('error', 'Fee not found!');
         }
 
+        $totalCount = $fee->payments()->count();
+        $paidCount  = $fee->payments()->where('status', 'PAID')->count();
+        $payments   = $fee->payments()
+            ->with(['memberProfile.user', 'memberProfile.unit'])
+            ->latest()
+            ->paginate(20);
+
         return view('admin.other-fee-payers', [
-            'fee'      => $fee,
-            'payments' => $fee->payments,
+            'fee'        => $fee,
+            'payments'   => $payments,
+            'totalCount' => $totalCount,
+            'paidCount'  => $paidCount,
         ]);
     }
 
@@ -2701,13 +2708,24 @@ public function updateMember(Request $request)
 
     public function storeScheme(Request $request)
     {
+        $maxEndDate = null;
+        if ($request->filled('start_date') && is_numeric($request->duration_months) && (int) $request->duration_months >= 1) {
+            try {
+                $maxEndDate = Carbon::parse($request->start_date)
+                    ->addMonthsNoOverflow((int) $request->duration_months)
+                    ->toDateString();
+            } catch (\Throwable $e) {
+                $maxEndDate = null;
+            }
+        }
+
         $request->validate([
             'title'                  => 'required|string|max:200',
             'description'            => 'nullable|string',
             'amount'                 => ['required', 'numeric', 'min:0.01', 'max:9999999', 'regex:/^\d{1,7}(\.\d{1,2})?$/'],
             'duration_months'        => 'required|integer|min:1|max:360',
             'start_date'             => ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()],
-            'end_date'               => 'nullable|date|after_or_equal:start_date',
+            'end_date'               => array_filter(['nullable', 'date', 'after_or_equal:start_date', $maxEndDate ? 'before_or_equal:' . $maxEndDate : null]),
             'member_ids'             => 'nullable|array',
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
@@ -2715,11 +2733,12 @@ public function updateMember(Request $request)
             'tp_phone'               => ['nullable', 'digits:10'],
             'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
-            'title.max'           => 'Title cannot exceed 200 characters.',
-            'amount.max'          => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
-            'amount.regex'        => 'Enter a valid amount with up to 7 digits.',
+            'title.max'                 => 'Title cannot exceed 200 characters.',
+            'amount.max'                => 'Amount cannot exceed 7 digits (max ₹99,99,999).',
+            'amount.regex'              => 'Enter a valid amount with up to 7 digits.',
             'duration_months.max'       => 'Duration cannot exceed 360 months (30 years).',
             'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'end_date.before_or_equal'  => 'End date cannot exceed the specified duration from the start date.',
             'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
@@ -2808,13 +2827,34 @@ public function updateMember(Request $request)
 
         $scheme = \App\Models\Scheme::find($request->id);
 
+        $dateLocked      = $scheme->isDateLocked();
+        $durationChanged = (int) $request->duration_months !== (int) $scheme->duration_months;
+
+        if ($dateLocked) {
+            $storedStart = $scheme->start_date?->format('Y-m-d');
+            $storedEnd   = $scheme->end_date?->format('Y-m-d');
+            $reqEnd      = $request->filled('end_date') ? Carbon::parse($request->end_date)->format('Y-m-d') : null;
+
+            if ($request->start_date !== $storedStart || (!$durationChanged && $reqEnd !== $storedEnd)) {
+                return back()
+                    ->withErrors(['start_date' => 'Scheme dates cannot be edited once the scheme has overdue dues.'])
+                    ->withInput();
+            }
+        }
+
+        $calculatedEnd = $scheme->start_date
+            ? Carbon::parse($scheme->start_date)->addMonthsNoOverflow((int) $request->duration_months)->toDateString()
+            : $request->end_date;
+
         $scheme->update([
             'title'           => $request->title,
             'description'     => $request->description,
             'amount'          => $request->amount,
             'duration_months' => $request->duration_months,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
+            'start_date'      => $dateLocked ? $scheme->start_date : $request->start_date,
+            'end_date'        => $dateLocked
+                ? ($durationChanged ? $calculatedEnd : $scheme->end_date)
+                : $request->end_date,
         ]);
 
         // Sync registered members
@@ -2847,6 +2887,7 @@ public function updateMember(Request $request)
             'duration_months'        => $scheme->duration_months,
             'start_date_raw'         => $scheme->start_date?->format('Y-m-d'),
             'end_date_raw'           => $scheme->end_date?->format('Y-m-d'),
+            'date_locked'            => $scheme->isDateLocked(),
             'is_active'              => $scheme->is_active,
             'member_ids'             => $scheme->members->pluck('id'),
             'third_party_member_ids' => $scheme->thirdPartyMembers->pluck('id'),

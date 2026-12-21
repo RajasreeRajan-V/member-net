@@ -61,6 +61,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $states->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 <div id="addStateM" class="mo">

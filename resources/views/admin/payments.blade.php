@@ -258,6 +258,10 @@
     </table>
   </div>
 
+  <div style="margin-top:16px;">
+    {{ $payments->appends(request()->query())->links('pagination.custom') }}
+  </div>
+
   {{-- TABLE FOOTER --}}
   <div id="tableFooter" style="padding:10px 18px;border-top:1px solid var(--border);
        display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">

@@ -71,6 +71,22 @@ class Scheme extends Model
     }
 
     /**
+     * Dates become non-editable once the scheme has any overdue dues.
+     */
+    public function isDateLocked(): bool
+    {
+        return $this->dues()
+            ->where(function ($q) {
+                $q->where('status', 'OVERDUE')
+                  ->orWhere(function ($sq) {
+                      $sq->where('status', 'DUE')
+                         ->whereDate('due_date', '<', Carbon::today());
+                  });
+            })
+            ->exists();
+    }
+
+    /**
      * Compute the due date for a given month based on the scheme's start_date day
      * (clamped to the month's length and within [start_date, end_date]).
      */

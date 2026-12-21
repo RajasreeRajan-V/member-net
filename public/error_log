@@ -3924,3 +3924,27 @@ Stack trace:
   thrown in /home1/astradevelops/public_html/kmubhashira.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php on line 257
 [10-Nov-2026 10:38:28 Asia/Kolkata] PHP Fatal error:  Cannot use empty array elements in arrays in /home1/astradevelops/public_html/kmubhashira.astradevelops.in/eca-api/app/Http/Controllers/AuthController.php on line 294
 [10-Nov-2026 10:38:54 Asia/Kolkata] PHP Fatal error:  Cannot use empty array elements in arrays in /home1/astradevelops/public_html/kmubhashira.astradevelops.in/eca-api/app/Http/Controllers/AuthController.php on line 294
+[08-Dec-2026 11:09:56 Asia/Kolkata] PHP Fatal error:  Uncaught Error: Call to undefined function Symfony\Component\ErrorHandler\ErrorRenderer\highlight_file() in /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php:257
+Stack trace:
+#0 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/Resources/views/trace.html.php(36): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->fileExcerpt()
+#1 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(345): include('/home1/astradev...')
+#2 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/Resources/views/traces.html.php(48): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->include()
+#3 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(345): include('/home1/astradev...')
+#4 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/Resources/views/exception.html.php(54): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->include()
+#5 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(345): include('/home1/astradev...')
+#6 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/Resources/views/exception_full.html.php(35): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->include()
+#7 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(345): include('/home1/astradev...')
+#8 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(140): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->include()
+#9 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php(72): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->renderException()
+#10 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(911): Symfony\Component\ErrorHandler\ErrorRenderer\HtmlErrorRenderer->render()
+#11 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(885): Illuminate\Foundation\Exceptions\Handler->renderExceptionWithSymfony()
+#12 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(860): Illuminate\Foundation\Exceptions\Handler->renderExceptionContent()
+#13 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(839): Illuminate\Foundation\Exceptions\Handler->convertExceptionToResponse()
+#14 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(738): Illuminate\Foundation\Exceptions\Handler->prepareResponse()
+#15 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Exceptions/Handler.php(626): Illuminate\Foundation\Exceptions\Handler->renderExceptionResponse()
+#16 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php(221): Illuminate\Foundation\Exceptions\Handler->render()
+#17 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php(198): Illuminate\Foundation\Bootstrap\HandleExceptions->renderHttpResponse()
+#18 /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/laravel/framework/src/Illuminate/Foundation/Bootstrap/HandleExceptions.php(258): Illuminate\Foundation\Bootstrap\HandleExceptions->handleException()
+#19 [internal function]: Illuminate\Foundation\Bootstrap\HandleExceptions->{closure:Illuminate\Foundation\Bootstrap\HandleExceptions::forwardsTo():257}()
+#20 {main}
+  thrown in /home1/astradevelops/rajasree.astradevelops.in/eca-api/vendor/symfony/error-handler/ErrorRenderer/HtmlErrorRenderer.php on line 257

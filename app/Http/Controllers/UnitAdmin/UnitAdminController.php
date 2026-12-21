@@ -989,8 +989,9 @@ class UnitAdminController extends Controller
         $registrations = EventRegistration::with('user')
             ->where('event_id', $id)
             ->whereIn('user_id', $profiles->keys())
-            ->get()
-            ->each(fn($reg) => $reg->setRelation('memberProfile', $profiles->get($reg->user_id)));
+            ->latest()
+            ->paginate(20);
+        $registrations->getCollection()->each(fn($reg) => $reg->setRelation('memberProfile', $profiles->get($reg->user_id)));
 
         return view('unit-admin.event-registrations', compact('event', 'registrations'));
     }
@@ -1269,7 +1270,7 @@ class UnitAdminController extends Controller
         if ($request->filled('date_from'))    $query->whereDate('created_at', '>=', $request->date_from);
         if ($request->filled('date_to'))      $query->whereDate('created_at', '<=', $request->date_to);
 
-        $payments = $query->get();
+        $payments = $query->paginate(20)->withQueryString();
 
         $unit = \App\Models\Unit::find($unitId);
 
@@ -1781,16 +1782,23 @@ class UnitAdminController extends Controller
             return redirect()->route('unit-admin.other-fees')->with('error', 'Fee not found!');
         }
 
-        $payments = $fee->payments()
+        $baseQuery = $fee->payments()
             ->whereHas('memberProfile', function ($q) use ($unitId) {
                 $q->where('unit_id', $unitId);
-            })
+            });
+
+        $totalCount = (clone $baseQuery)->count();
+        $paidCount  = (clone $baseQuery)->where('status', 'PAID')->count();
+        $payments   = $baseQuery
             ->with(['memberProfile.user', 'memberProfile.unit'])
-            ->get();
+            ->latest()
+            ->paginate(20);
 
         return view('unit-admin.other-fee-payers', [
-            'fee'      => $fee,
-            'payments' => $payments,
+            'fee'        => $fee,
+            'payments'   => $payments,
+            'totalCount' => $totalCount,
+            'paidCount'  => $paidCount,
         ]);
     }
 
@@ -1895,13 +1903,24 @@ class UnitAdminController extends Controller
     {
         $unitId = $this->myUnitId();
 
+        $maxEndDate = null;
+        if ($request->filled('start_date') && is_numeric($request->duration_months) && (int) $request->duration_months >= 1) {
+            try {
+                $maxEndDate = Carbon::parse($request->start_date)
+                    ->addMonthsNoOverflow((int) $request->duration_months)
+                    ->toDateString();
+            } catch (\Throwable $e) {
+                $maxEndDate = null;
+            }
+        }
+
         $request->validate([
             'title'                  => 'required|string|max:200',
             'description'            => 'nullable|string',
             'amount'                 => 'required|numeric|min:0.01',
             'duration_months'        => 'required|integer|min:1',
             'start_date'             => ['required', 'date', 'after_or_equal:' . Carbon::today()->subMonthsNoOverflow(6)->toDateString()],
-            'end_date'               => 'nullable|date|after_or_equal:start_date',
+            'end_date'               => array_filter(['nullable', 'date', 'after_or_equal:start_date', $maxEndDate ? 'before_or_equal:' . $maxEndDate : null]),
             'member_ids'             => 'nullable|array',
             'member_ids.*'           => 'exists:member_profiles,id',
             'third_party_member_ids' => 'nullable|array',
@@ -1910,6 +1929,7 @@ class UnitAdminController extends Controller
             'tp_dob'                 => ['nullable', 'required_with:tp_name', 'date'],
         ], [
             'start_date.after_or_equal' => 'Start date cannot be earlier than 6 months before today.',
+            'end_date.before_or_equal'  => 'End date cannot exceed the specified duration from the start date.',
             'tp_phone.digits'           => 'Third-party phone number must be 10 digits.',
         ]);
 
@@ -2010,13 +2030,34 @@ class UnitAdminController extends Controller
             return back()->withErrors(['member_ids' => 'Select at least one member (registered or external third-party) for this scheme.'])->withInput();
         }
 
+        $dateLocked      = $scheme->isDateLocked();
+        $durationChanged = (int) $request->duration_months !== (int) $scheme->duration_months;
+
+        if ($dateLocked) {
+            $storedStart = $scheme->start_date?->format('Y-m-d');
+            $storedEnd   = $scheme->end_date?->format('Y-m-d');
+            $reqEnd      = $request->filled('end_date') ? Carbon::parse($request->end_date)->format('Y-m-d') : null;
+
+            if ($request->start_date !== $storedStart || (!$durationChanged && $reqEnd !== $storedEnd)) {
+                return back()
+                    ->withErrors(['start_date' => 'Scheme dates cannot be edited once the scheme has overdue dues.'])
+                    ->withInput();
+            }
+        }
+
+        $calculatedEnd = $scheme->start_date
+            ? Carbon::parse($scheme->start_date)->addMonthsNoOverflow((int) $request->duration_months)->toDateString()
+            : $request->end_date;
+
         $scheme->update([
             'title'           => $request->title,
             'description'     => $request->description,
             'amount'          => $request->amount,
             'duration_months' => $request->duration_months,
-            'start_date'      => $request->start_date,
-            'end_date'        => $request->end_date,
+            'start_date'      => $dateLocked ? $scheme->start_date : $request->start_date,
+            'end_date'        => $dateLocked
+                ? ($durationChanged ? $calculatedEnd : $scheme->end_date)
+                : $request->end_date,
         ]);
 
         $scheme->members()->sync($validMemberIds);
@@ -2053,6 +2094,7 @@ class UnitAdminController extends Controller
             'duration_months'        => $scheme->duration_months,
             'start_date_raw'         => $scheme->start_date?->format('Y-m-d'),
             'end_date_raw'           => $scheme->end_date?->format('Y-m-d'),
+            'date_locked'            => $scheme->isDateLocked(),
             'is_active'              => $scheme->is_active,
             'member_ids'             => $scheme->members->pluck('id'),
             'third_party_member_ids' => $scheme->thirdPartyMembers->pluck('id'),

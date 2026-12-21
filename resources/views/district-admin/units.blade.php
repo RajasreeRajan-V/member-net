@@ -59,6 +59,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $units->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 {{-- ══ ADD UNIT MODAL ══ --}}

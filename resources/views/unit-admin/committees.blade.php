@@ -73,6 +73,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $committees->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 {{-- ══ CREATE MODAL ══ --}}

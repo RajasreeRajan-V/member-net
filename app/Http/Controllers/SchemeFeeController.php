@@ -115,8 +115,9 @@ class SchemeFeeController extends Controller
 
         $scheme->syncAllMemberDues();
 
-        $perPage = (int) $request->query('limit', 20);
-        $page    = (int) $request->query('page', 1);
+        $perPage           = (int) $request->query('limit', 20);
+        $page              = (int) $request->query('page', 1);
+        $endOfCurrentMonth = Carbon::now()->endOfMonth()->toDateString();
 
         $totalPaid = SchemeFeeDue::where('scheme_id', $scheme->id)
             ->where('member_profile_id', $profile->id)
@@ -124,20 +125,29 @@ class SchemeFeeController extends Controller
 
         $pendingDues = SchemeFeeDue::where('scheme_id', $scheme->id)
             ->where('member_profile_id', $profile->id)
-            ->whereIn('status', ['DUE', 'OVERDUE'])->sum('amount');
+            ->whereIn('status', ['DUE', 'OVERDUE'])
+            ->whereDate('due_date', '<=', $endOfCurrentMonth)
+            ->sum('amount');
 
         $dueItemsCount = SchemeFeeDue::where('scheme_id', $scheme->id)
             ->where('member_profile_id', $profile->id)
-            ->whereIn('status', ['DUE', 'OVERDUE'])->count();
+            ->whereIn('status', ['DUE', 'OVERDUE'])
+            ->whereDate('due_date', '<=', $endOfCurrentMonth)
+            ->count();
 
         $currentInstallment = SchemeFeeDue::where('scheme_id', $scheme->id)
             ->where('member_profile_id', $profile->id)
             ->whereIn('status', ['DUE', 'OVERDUE'])
+            ->whereDate('due_date', '<=', $endOfCurrentMonth)
             ->orderBy('due_date')
             ->first();
 
         $installments = SchemeFeeDue::where('scheme_id', $scheme->id)
             ->where('member_profile_id', $profile->id)
+            ->where(function ($q) use ($endOfCurrentMonth) {
+                $q->whereDate('due_date', '<=', $endOfCurrentMonth)
+                  ->orWhere('status', 'PAID');
+            })
             ->orderBy('due_date')
             ->paginate($perPage, ['*'], 'page', $page);
 
@@ -180,10 +190,13 @@ class SchemeFeeController extends Controller
         $profile = $this->profileOrFail();
         $this->syncSchemeFees($profile);
 
-        // ── CHANGED: exclude dues belonging to deactivated or unenrolled schemes ──
+        $endOfCurrentMonth = Carbon::now()->endOfMonth()->toDateString();
+
+        // ── CHANGED: exclude dues belonging to deactivated/unenrolled schemes or future months ──
         $dues = SchemeFeeDue::with('scheme')
             ->where('member_profile_id', $profile->id)
             ->whereIn('status', ['DUE', 'OVERDUE'])
+            ->whereDate('due_date', '<=', $endOfCurrentMonth)
             ->whereHas('scheme', function ($q) use ($profile) {
                 $q->where('is_active', true)
                   ->whereHas('members', fn ($sq) => $sq->where('member_profiles.id', $profile->id));

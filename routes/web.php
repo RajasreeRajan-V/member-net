@@ -6,6 +6,7 @@ use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\ForgotPasswordController;
 use App\Http\Controllers\UnitAdmin\UnitAdminController;
 use App\Http\Controllers\UnitAdmin\LoginController as UnitAdminLoginController;
+use App\Http\Controllers\Admin\BalanceSheetController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\UnitAdmin\UnitAdminReportController;
 use App\Http\Controllers\Admin\RenewalController;
@@ -227,6 +228,16 @@ Route::prefix('admin')
         Route::get('/reports', [ReportController::class, 'index'])->name('reports');
         Route::get('/reports/download', [ReportController::class, 'download'])->name('reports.download');
         Route::get('/reports/preview', [ReportController::class, 'preview'])->name('reports.preview');
+
+        // ── BALANCE SHEET ──
+        Route::get('/balance-sheet', [BalanceSheetController::class, 'index'])->name('balance-sheet');
+        Route::post('/balance-sheet/sync', [BalanceSheetController::class, 'sync'])->name('balance-sheet.sync');
+        Route::post('/balance-sheet/opening-balance', [BalanceSheetController::class, 'storeOpeningBalance'])->name('balance-sheet.opening-balance');
+        Route::post('/balance-sheet/transactions', [BalanceSheetController::class, 'storeTransaction'])->name('balance-sheet.transactions.store');
+        Route::post('/balance-sheet/transactions/update', [BalanceSheetController::class, 'updateTransaction'])->name('balance-sheet.transactions.update');
+        Route::delete('/balance-sheet/transactions', [BalanceSheetController::class, 'deleteTransaction'])->name('balance-sheet.transactions.delete');
+        Route::get('/balance-sheet/export/csv', [BalanceSheetController::class, 'exportCsv'])->name('balance-sheet.export.csv');
+        Route::get('/balance-sheet/export/pdf', [BalanceSheetController::class, 'exportPdf'])->name('balance-sheet.export.pdf');
 
         Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
         Route::get('/states', [AdminController::class, 'states'])->name('states');

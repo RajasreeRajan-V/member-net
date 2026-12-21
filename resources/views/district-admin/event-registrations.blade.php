@@ -48,7 +48,7 @@
     {{-- Registrations count (this district only) --}}
     <div style="text-align:center;flex-shrink:0;">
       <div style="font-family:'Instrument Serif',serif;font-size:30px;color:var(--accent);line-height:1;">
-        {{ $registrations->count() }}
+        {{ $registrations->total() }}
       </div>
       <div style="font-size:10px;color:var(--text-dim);">From your district</div>
     </div>
@@ -102,6 +102,9 @@
           @endforeach
         </tbody>
       </table>
+    </div>
+    <div style="margin-top:16px;">
+      {{ $registrations->appends(request()->query())->links('pagination.custom') }}
     </div>
   @endif
 </div>

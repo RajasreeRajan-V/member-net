@@ -113,6 +113,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $unitAdmins->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 

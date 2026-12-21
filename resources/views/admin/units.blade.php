@@ -83,6 +83,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $units->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 <div id="addUnitM" class="mo">

@@ -32,11 +32,11 @@
       </div>
       <div>
         <strong style="color:var(--text)">Total Payers:</strong>
-        {{ $payments->count() }}
+        {{ $totalCount }}
       </div>
       <div>
         <strong style="color:var(--text)">Paid:</strong>
-        {{ $payments->where('status', 'PAID')->count() }}
+        {{ $paidCount }}
       </div>
     </div>
 
@@ -87,6 +87,9 @@
           @endforelse
         </tbody>
       </table>
+    </div>
+    <div style="margin-top:16px;">
+      {{ $payments->appends(request()->query())->links('pagination.custom') }}
     </div>
   </div>
 

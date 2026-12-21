@@ -151,6 +151,9 @@
         </tbody>
       </table>
     </div>
+    <div style="margin-top:16px;">
+      {{ $campaigns->appends(request()->query())->links('pagination.custom') }}
+    </div>
   </div>
 
   {{-- ══ ADD CAMPAIGN MODAL ══ --}}

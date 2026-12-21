@@ -71,6 +71,9 @@
       </tbody>
     </table>
   </div>
+  <div style="margin-top:16px;">
+    {{ $districts->appends(request()->query())->links('pagination.custom') }}
+  </div>
 </div>
 
 <div id="addDistM" class="mo">
