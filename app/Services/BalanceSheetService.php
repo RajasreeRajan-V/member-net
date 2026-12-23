@@ -11,8 +11,10 @@ use App\Models\OtherFeePayment;
 use App\Models\Payment;
 use App\Models\PaymentTransaction;
 use App\Models\SchemeFeeDue;
+use App\Models\Unit;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 class BalanceSheetService
 {
@@ -39,7 +41,7 @@ class BalanceSheetService
         $imported = 0;
 
         // 1. Mobile App PaymentTransactions (type: 1=Monthly, 2=Other, 3=Fundraising, 4=Scheme)
-        $appTxns = PaymentTransaction::with('user')
+        $appTxns = PaymentTransaction::with('user.memberProfile')
             ->where('status', 'SUCCESS')
             ->get();
 
@@ -71,6 +73,7 @@ class BalanceSheetService
             $bookType = $method === 'CASH' ? 'CASH' : 'BANK';
 
             $created = $this->upsertSynced([
+                'unit_id'          => $tx->user?->memberProfile?->unit_id,
                 'source_type'      => 'payment_transaction',
                 'source_id'        => $tx->id,
                 'transaction_date' => $tx->paid_date?->toDateString() ?? $tx->created_at?->toDateString() ?? now()->toDateString(),
@@ -93,7 +96,11 @@ class BalanceSheetService
         }
 
         // 2. Payments table (Membership, Event, Renewal)
-        $payments = Payment::with(['user', 'plan', 'memberProfile.user'])
+        $paymentRelations = ['user', 'memberProfile.user'];
+        if (class_exists(\App\Models\MembershipPlan::class)) {
+            $paymentRelations[] = 'plan';
+        }
+        $payments = Payment::with($paymentRelations)
             ->where('status', 'SUCCESS')
             ->get();
 
@@ -110,11 +117,12 @@ class BalanceSheetService
             $isApp = in_array($method, ['RAZORPAY', 'UPI', 'CARD', 'NETBANKING', 'ONLINE'], true);
 
             $desc = ucfirst(strtolower($pType ?: 'Payment'));
-            if ($p->plan) {
+            if (class_exists(\App\Models\MembershipPlan::class) && $p->plan) {
                 $desc .= ' — ' . $p->plan->name;
             }
 
             $created = $this->upsertSynced([
+                'unit_id'          => $p->memberProfile?->unit_id ?? $p->user?->memberProfile?->unit_id,
                 'source_type'      => 'payment',
                 'source_id'        => $p->id,
                 'transaction_date' => $p->paid_at?->toDateString() ?? $p->created_at?->toDateString() ?? now()->toDateString(),
@@ -149,6 +157,7 @@ class BalanceSheetService
 
             $method = strtoupper(trim((string) ($due->payment_method ?: 'CASH')));
             $created = $this->upsertSynced([
+                'unit_id'          => $due->memberProfile?->unit_id ?? $due->thirdPartyMember?->unit_id,
                 'source_type'      => 'scheme_fee_due',
                 'source_id'        => $due->id,
                 'transaction_date' => $due->paid_date?->toDateString() ?? $due->updated_at?->toDateString() ?? now()->toDateString(),
@@ -187,6 +196,7 @@ class BalanceSheetService
             }
 
             $created = $this->upsertSynced([
+                'unit_id'          => $op->memberProfile?->unit_id,
                 'source_type'      => 'other_fee_payment',
                 'source_id'        => $op->id,
                 'transaction_date' => $op->paid_date?->toDateString() ?? $op->updated_at?->toDateString() ?? now()->toDateString(),
@@ -218,6 +228,7 @@ class BalanceSheetService
             }
 
             $created = $this->upsertSynced([
+                'unit_id'          => $md->memberProfile?->unit_id,
                 'source_type'      => 'monthly_fee_due',
                 'source_id'        => $md->id,
                 'transaction_date' => $md->paid_date?->toDateString() ?? $md->updated_at?->toDateString() ?? now()->toDateString(),
@@ -239,7 +250,7 @@ class BalanceSheetService
         }
 
         // 6. FundraisingDonations recorded outside mobile app
-        $donations = FundraisingDonation::with(['campaign', 'user'])
+        $donations = FundraisingDonation::with(['campaign', 'user.memberProfile'])
             ->where('status', 'SUCCESS')
             ->get();
 
@@ -251,6 +262,7 @@ class BalanceSheetService
 
             $method = strtoupper(trim((string) ($don->payment_method ?: 'ONLINE')));
             $created = $this->upsertSynced([
+                'unit_id'          => $don->user?->memberProfile?->unit_id,
                 'source_type'      => 'fundraising_donation',
                 'source_id'        => $don->id,
                 'transaction_date' => $don->created_at?->toDateString() ?? now()->toDateString(),
@@ -280,6 +292,7 @@ class BalanceSheetService
         foreach ($expenses as $exp) {
             $method = strtoupper(trim((string) ($exp->payment_method ?: 'CASH')));
             $created = $this->upsertSynced([
+                'unit_id'          => $exp->unit_id,
                 'source_type'      => 'expense',
                 'source_id'        => $exp->id,
                 'transaction_date' => $exp->expense_date?->toDateString() ?? $exp->created_at?->toDateString() ?? now()->toDateString(),
@@ -314,6 +327,9 @@ class BalanceSheetService
             ->first();
 
         if ($existing) {
+            if ($existing->unit_id === null && !empty($data['unit_id'])) {
+                $existing->update(['unit_id' => $data['unit_id']]);
+            }
             return false;
         }
 
@@ -324,13 +340,14 @@ class BalanceSheetService
 
     /**
      * Build complete Balance Sheet summary, P&L, Cash Book, Bank Book, and Breakdowns
-     * for a selected date range and optional opening balance period.
+     * for a selected date range, optional opening balance period, and optional unit.
      */
-    public function buildReport(string $dateFrom, string $dateTo, ?BalanceSheetPeriod $period = null): array
+    public function buildReport(?string $dateFrom, ?string $dateTo, ?BalanceSheetPeriod $period = null, ?int $unitId = null): array
     {
-        $transactions = BalanceSheetTransaction::with('createdBy')
-            ->whereDate('transaction_date', '>=', $dateFrom)
-            ->whereDate('transaction_date', '<=', $dateTo)
+        $transactions = BalanceSheetTransaction::with(['createdBy', 'unit'])
+            ->when($unitId, fn ($q) => $q->where('unit_id', $unitId))
+            ->when($dateFrom, fn ($q) => $q->whereDate('transaction_date', '>=', $dateFrom))
+            ->when($dateTo, fn ($q) => $q->whereDate('transaction_date', '<=', $dateTo))
             ->orderBy('transaction_date')
             ->orderBy('id')
             ->get();
@@ -367,7 +384,7 @@ class BalanceSheetService
         $netProfitLoss = $totalIncome - $totalExpenses;
 
         // Opening Balances
-        if (!$period) {
+        if (!$period && $dateFrom && $dateTo) {
             $period = BalanceSheetPeriod::whereDate('start_date', '<=', $dateFrom)
                 ->whereDate('end_date', '>=', $dateTo)
                 ->latest('id')
@@ -519,5 +536,40 @@ class BalanceSheetService
             'cashBookRows'      => array_reverse($cashBookRows),
             'bankBookRows'      => array_reverse($bankBookRows),
         ];
+    }
+
+    /**
+     * Build unit-wise financial summary rows for all units.
+     */
+    public function buildUnitSummaries(): Collection
+    {
+        $stats = BalanceSheetTransaction::query()
+            ->whereNotNull('unit_id')
+            ->select(
+                'unit_id',
+                DB::raw("SUM(CASE WHEN type = 'INCOME' THEN amount ELSE 0 END) as total_income"),
+                DB::raw("SUM(CASE WHEN type = 'EXPENSE' THEN amount ELSE 0 END) as total_expenses"),
+                DB::raw("COUNT(*) as entries_count")
+            )
+            ->groupBy('unit_id')
+            ->get()
+            ->keyBy('unit_id');
+
+        return Unit::with('district')
+            ->orderBy('name')
+            ->get()
+            ->map(function (Unit $unit) use ($stats) {
+                $row = $stats->get($unit->id);
+                $income = (float) ($row->total_income ?? 0);
+                $expenses = (float) ($row->total_expenses ?? 0);
+
+                return [
+                    'unit'           => $unit,
+                    'total_income'   => $income,
+                    'total_expenses' => $expenses,
+                    'profit_loss'    => $income - $expenses,
+                    'entries_count'  => (int) ($row->entries_count ?? 0),
+                ];
+            });
     }
 }

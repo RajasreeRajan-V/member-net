@@ -2,10 +2,12 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Admin\AdminController;
+use App\Http\Controllers\Admin\AdvertisementController;
 use App\Http\Controllers\Admin\LoginController;
 use App\Http\Controllers\Admin\ForgotPasswordController;
 use App\Http\Controllers\UnitAdmin\UnitAdminController;
 use App\Http\Controllers\UnitAdmin\LoginController as UnitAdminLoginController;
+use App\Http\Controllers\Admin\AuditReportController;
 use App\Http\Controllers\Admin\BalanceSheetController;
 use App\Http\Controllers\Admin\ReportController;
 use App\Http\Controllers\UnitAdmin\UnitAdminReportController;
@@ -231,6 +233,8 @@ Route::prefix('admin')
 
         // ── BALANCE SHEET ──
         Route::get('/balance-sheet', [BalanceSheetController::class, 'index'])->name('balance-sheet');
+        Route::get('/balance-sheet/overall', [BalanceSheetController::class, 'overall'])->name('balance-sheet.overall');
+        Route::get('/balance-sheet/unit/{unit}', [BalanceSheetController::class, 'unit'])->name('balance-sheet.unit');
         Route::post('/balance-sheet/sync', [BalanceSheetController::class, 'sync'])->name('balance-sheet.sync');
         Route::post('/balance-sheet/opening-balance', [BalanceSheetController::class, 'storeOpeningBalance'])->name('balance-sheet.opening-balance');
         Route::post('/balance-sheet/transactions', [BalanceSheetController::class, 'storeTransaction'])->name('balance-sheet.transactions.store');
@@ -238,6 +242,19 @@ Route::prefix('admin')
         Route::delete('/balance-sheet/transactions', [BalanceSheetController::class, 'deleteTransaction'])->name('balance-sheet.transactions.delete');
         Route::get('/balance-sheet/export/csv', [BalanceSheetController::class, 'exportCsv'])->name('balance-sheet.export.csv');
         Route::get('/balance-sheet/export/pdf', [BalanceSheetController::class, 'exportPdf'])->name('balance-sheet.export.pdf');
+
+        // ── AUDIT REPORT ──
+        Route::get('/audit-report', [AuditReportController::class, 'index'])->name('audit-report');
+        Route::get('/audit-report/unit/{unit}', [AuditReportController::class, 'unit'])->name('audit-report.unit');
+        Route::get('/audit-report/export/csv', [AuditReportController::class, 'exportCsv'])->name('audit-report.export.csv');
+        Route::get('/audit-report/export/pdf', [AuditReportController::class, 'exportPdf'])->name('audit-report.export.pdf');
+
+        // ── ADVERTISEMENTS ──
+        Route::get('/advertisements', [AdvertisementController::class, 'index'])->name('advertisements');
+        Route::post('/advertisements', [AdvertisementController::class, 'store'])->name('advertisements.store');
+        Route::post('/advertisements/update', [AdvertisementController::class, 'update'])->name('advertisements.update');
+        Route::post('/advertisements/toggle', [AdvertisementController::class, 'toggleStatus'])->name('advertisements.toggle');
+        Route::delete('/advertisements', [AdvertisementController::class, 'destroy'])->name('advertisements.delete');
 
         Route::get('/dashboard', [AdminController::class, 'dashboard'])->name('dashboard');
         Route::get('/states', [AdminController::class, 'states'])->name('states');

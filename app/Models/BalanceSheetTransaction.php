@@ -36,6 +36,7 @@ class BalanceSheetTransaction extends Model
     ];
 
     protected $fillable = [
+        'unit_id',
         'transaction_date',
         'type',
         'category',
@@ -62,6 +63,11 @@ class BalanceSheetTransaction extends Model
             'is_app_payment'   => 'boolean',
             'is_manual'        => 'boolean',
         ];
+    }
+
+    public function unit()
+    {
+        return $this->belongsTo(Unit::class, 'unit_id');
     }
 
     public function createdBy()

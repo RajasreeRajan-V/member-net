@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Balance Sheet Report ({{ $dateFrom }} to {{ $dateTo }})</title>
+  <title>Balance Sheet Report ({{ $dateFrom ?: 'All Time' }} to {{ $dateTo ?: 'Present' }})</title>
   <style>
     body { font-family: DejaVu Sans, sans-serif; font-size: 11px; color: #1e293b; margin: 20px; }
     h1 { font-size: 18px; margin: 0 0 4px; color: #0f172a; }
@@ -18,9 +18,14 @@
   </style>
 </head>
 <body>
-  <h1>Balance Sheet &amp; Financial Report</h1>
+  <h1>Balance Sheet &amp; Financial Report {{ isset($unit) && $unit ? '— ' . $unit->name : '(Overall Consolidated)' }}</h1>
   <div class="sub">
-    Period: {{ \Carbon\Carbon::parse($dateFrom)->format('d M Y') }} to {{ \Carbon\Carbon::parse($dateTo)->format('d M Y') }}
+    Period:
+    @if($dateFrom || $dateTo)
+      {{ $dateFrom ? \Carbon\Carbon::parse($dateFrom)->format('d M Y') : 'Start' }} to {{ $dateTo ? \Carbon\Carbon::parse($dateTo)->format('d M Y') : 'Present' }}
+    @else
+      All Time
+    @endif
     @if($period) ({{ $period->name }}) @endif
     &nbsp;|&nbsp; Generated: {{ now()->format('d M Y H:i') }}
   </div>

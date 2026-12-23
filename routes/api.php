@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\AdvertisementController;
 use App\Http\Controllers\AuthController;
 use App\Http\Controllers\LocationController;
 use App\Http\Controllers\MemberController;
@@ -222,6 +223,7 @@ Route::middleware('auth:sanctum')->group(function () {
     
     Route::get('/committees/my-committees', [CommitteeController::class, 'myCommittees']);
     Route::get('/gallery', [GalleryController::class, 'index']);
+    Route::get('/advertisements', [AdvertisementController::class, 'index']);
     
     Route::get('/renewals/status', [RenewalApiController::class, 'status']);
 

@@ -1,19 +1,49 @@
 @extends('layouts.admin')
-@section('title', 'Balance Sheet')
-@section('page_title', 'Balance Sheet & Financial Ledger')
+@section('title', $unit ? ($unit->name . ' — Balance Sheet') : 'Overall Balance Sheet')
+@section('page_title', $unit ? ($unit->name . ' — Balance Sheet') : 'Overall Balance Sheet')
 
 @section('content')
+  <style>
+    .bs-overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+      margin-bottom: 18px;
+    }
+    .bs-overview-grid > .card {
+      min-width: 0;
+      margin-bottom: 0;
+    }
+    .tw table.bs-compact-table {
+      min-width: 0 !important;
+      width: 100%;
+    }
+    table.bs-table tfoot td {
+      padding: 11px 13px;
+      font-size: 12px;
+      color: var(--text);
+      border-top: 1px solid var(--border);
+      vertical-align: middle;
+      white-space: nowrap;
+    }
+    .bs-num {
+      text-align: right !important;
+    }
+  </style>
 
   {{-- ── FILTER & ACTION BAR ── --}}
   <div class="card" style="margin-bottom:18px;">
     <div class="ch" style="flex-wrap:wrap;gap:10px;">
-      <div class="ct"><i class="fas fa-balance-scale"></i> Financial Period &amp; Controls</div>
+      <div class="ct">
+        <a href="{{ route('admin.balance-sheet') }}" class="btn bo bsm" style="margin-right:8px;">
+          <i class="fas fa-arrow-left"></i> All Units
+        </a>
+        <i class="fas fa-balance-scale"></i>
+        {{ $unit ? ($unit->name . ' (' . $unit->formatted_id . ')') : 'Overall Consolidated Balance Sheet' }}
+      </div>
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <button class="btn bp bsm" onclick="om('addTxnM')">
           <i class="fas fa-plus"></i> Add Transaction
-        </button>
-        <button class="btn bo bsm" onclick="om('openingBalanceM')">
-          <i class="fas fa-wallet"></i> Set Opening Balance
         </button>
         <form method="POST" action="{{ route('admin.balance-sheet.sync') }}" style="display:inline;">
           @csrf
@@ -21,38 +51,33 @@
             <i class="fas fa-sync-alt"></i> Sync App Payments
           </button>
         </form>
-        <a class="btn bo bsm" href="{{ route('admin.balance-sheet.export.csv', ['date_from' => $dateFrom, 'date_to' => $dateTo, 'period_id' => $period?->id]) }}">
+        <a class="btn bo bsm" href="{{ $unit ? route('admin.audit-report.unit', $unit) : route('admin.audit-report') }}">
+          <i class="fas fa-file-signature"></i> Audit Report
+        </a>
+        <a class="btn bo bsm" href="{{ route('admin.balance-sheet.export.csv', ['date_from' => $dateFrom, 'date_to' => $dateTo, 'period_id' => $period?->id, 'unit_id' => $unit?->id]) }}">
           <i class="fas fa-file-csv"></i> Export CSV
         </a>
-        <a class="btn bo bsm" href="{{ route('admin.balance-sheet.export.pdf', ['date_from' => $dateFrom, 'date_to' => $dateTo, 'period_id' => $period?->id]) }}">
+        <a class="btn bo bsm" href="{{ route('admin.balance-sheet.export.pdf', ['date_from' => $dateFrom, 'date_to' => $dateTo, 'period_id' => $period?->id, 'unit_id' => $unit?->id]) }}">
           <i class="fas fa-file-pdf"></i> Export PDF
         </a>
       </div>
     </div>
 
-    <form method="GET" action="{{ route('admin.balance-sheet') }}" style="padding:14px 18px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
-      <div class="fg" style="margin:0;min-width:200px;flex:1;">
-        <label>Saved Financial Period</label>
-        <select name="period_id" onchange="if(this.value){ this.form.submit(); }">
-          <option value="">— Custom Date Range —</option>
-          @foreach($periods as $p)
-            <option value="{{ $p->id }}" {{ ($period?->id === $p->id) ? 'selected' : '' }}>
-              {{ $p->name }} ({{ $p->start_date->format('d M Y') }} - {{ $p->end_date->format('d M Y') }})
-            </option>
-          @endforeach
-        </select>
-      </div>
+    <form method="GET" action="{{ $unit ? route('admin.balance-sheet.unit', $unit) : route('admin.balance-sheet.overall') }}" style="padding:14px 18px;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
       <div class="fg" style="margin:0;min-width:150px;">
         <label>From Date</label>
-        <input type="date" name="date_from" value="{{ $dateFrom }}" onchange="this.form.period_id.value='';">
+        <input type="date" name="date_from" value="{{ $dateFrom }}">
       </div>
       <div class="fg" style="margin:0;min-width:150px;">
         <label>To Date</label>
-        <input type="date" name="date_to" value="{{ $dateTo }}" onchange="this.form.period_id.value='';">
+        <input type="date" name="date_to" value="{{ $dateTo }}">
       </div>
       <button type="submit" class="btn bp bsm" style="height:36px;">
         <i class="fas fa-filter"></i> Apply Range
       </button>
+      <a href="{{ $unit ? route('admin.balance-sheet.unit', $unit) : route('admin.balance-sheet.overall') }}" class="btn bo bsm" style="height:36px;display:inline-flex;align-items:center;">
+        <i class="fas fa-times"></i> Clear
+      </a>
     </form>
   </div>
 
@@ -76,13 +101,13 @@
       <div class="sl2">Total Expenses ({{ $expenseTxns->count() }} txns)</div>
     </div>
 
-    <div class="sc">
+    <div class="sc" style="{{ !$isProfit ? 'border:1.5px solid rgba(239,68,68,0.55);background:rgba(239,68,68,0.08);' : '' }}">
       <div class="st">
-        <div class="si" style="background:{{ $isProfit ? 'rgba(52,211,153,0.15)' : 'rgba(248,113,113,0.15)' }};color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};">
+        <div class="si" style="background:{{ $isProfit ? 'rgba(52,211,153,0.15)' : 'rgba(239,68,68,0.22)' }};color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};">
           <i class="fas fa-chart-line"></i>
         </div>
-        <span class="str" style="background:{{ $isProfit ? 'rgba(52,211,153,0.15)' : 'rgba(248,113,113,0.15)' }};color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};">
-          {{ $isProfit ? 'Net Profit' : 'Net Loss' }}
+        <span class="str" style="background:{{ $isProfit ? 'rgba(52,211,153,0.15)' : '#ef4444' }};color:{{ $isProfit ? 'var(--green)' : '#fff' }};font-weight:700;">
+          {{ $isProfit ? 'Net Profit' : 'NET LOSS' }}
         </span>
       </div>
       <div class="sv" style="color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};">
@@ -139,7 +164,7 @@
   {{-- ── TAB NAVIGATION ── --}}
   <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;">
     <button class="btn bp bsm bs-tab-btn" data-tab="tabOverview" onclick="switchBsTab('tabOverview', this)">
-      <i class="fas fa-chart-pie"></i> Income, Expenses &amp; P&amp;L
+      <i class="fas fa-chart-pie"></i> Overview &amp; Transactions
     </button>
     <button class="btn bo bsm bs-tab-btn" data-tab="tabCashBook" onclick="switchBsTab('tabCashBook', this)">
       <i class="fas fa-money-bill-wave"></i> Cash Book ({{ count($cashBookRows) }})
@@ -147,79 +172,94 @@
     <button class="btn bo bsm bs-tab-btn" data-tab="tabBankBook" onclick="switchBsTab('tabBankBook', this)">
       <i class="fas fa-university"></i> Bank Book ({{ count($bankBookRows) }})
     </button>
-    <button class="btn bo bsm bs-tab-btn" data-tab="tabHistory" onclick="switchBsTab('tabHistory', this)">
-      <i class="fas fa-list"></i> All Transactions ({{ $transactions->count() }})
-    </button>
   </div>
 
-  {{-- ── TAB 1: OVERVIEW (INCOME BREAKDOWN, EXPENSE BREAKDOWN, P&L) ── --}}
+  {{-- ── TAB 1: OVERVIEW (INCOME BREAKDOWN, EXPENSE BREAKDOWN & P&L, TRANSACTION HISTORY) ── --}}
   <div id="tabOverview" class="bs-tab-pane">
-    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;margin-bottom:18px;">
+    <div class="bs-overview-grid">
 
-      {{-- INCOME DETAILS --}}
-      <div class="card" style="margin-bottom:0;">
+      {{-- INCOME DETAILS BREAKDOWN --}}
+      <div class="card">
         <div class="ch">
-          <div class="ct"><i class="fas fa-plus-circle" style="color:var(--green);"></i> Income Details</div>
+          <div class="ct"><i class="fas fa-arrow-down" style="color:var(--green);"></i> Income Details Breakdown</div>
           <span style="font-size:12px;font-weight:700;color:var(--green);">₹{{ number_format($totalIncome, 2) }}</span>
         </div>
         <div class="tw">
-          <table>
+          <table class="bs-table bs-compact-table">
             <thead>
-              <tr><th>Income Source</th><th>Txns</th><th>Amount</th><th>% Share</th></tr>
+              <tr>
+                <th>Income Source / Category</th>
+                <th class="bs-num">Txns</th>
+                <th class="bs-num">Amount</th>
+              </tr>
             </thead>
             <tbody>
               @forelse($incomeByCategory as $row)
                 <tr>
                   <td><strong>{{ $row['category'] }}</strong></td>
-                  <td>{{ $row['count'] }}</td>
-                  <td style="color:var(--green);font-weight:600;">₹{{ number_format($row['total'], 2) }}</td>
-                  <td>{{ $totalIncome > 0 ? number_format(($row['total'] / $totalIncome) * 100, 1) : 0 }}%</td>
+                  <td class="bs-num">{{ $row['count'] }}</td>
+                  <td class="bs-num" style="color:var(--green);font-weight:600;">₹{{ number_format($row['total'], 2) }}</td>
                 </tr>
               @empty
-                <tr><td colspan="4" style="text-align:center;color:var(--text-dim);">No income recorded in this period.</td></tr>
+                <tr><td colspan="3" style="text-align:center;color:var(--text-dim);">No income recorded in this period.</td></tr>
               @endforelse
             </tbody>
             <tfoot>
-              <tr style="background:rgba(52,211,153,0.08);font-weight:700;">
+              <tr style="background:rgba(52,211,153,0.06);font-weight:700;">
                 <td>Total Income</td>
-                <td>{{ $incomeTxns->count() }}</td>
-                <td style="color:var(--green);">₹{{ number_format($totalIncome, 2) }}</td>
-                <td>100%</td>
+                <td class="bs-num">{{ $incomeTxns->count() }}</td>
+                <td class="bs-num" style="color:var(--green);">₹{{ number_format($totalIncome, 2) }}</td>
               </tr>
             </tfoot>
           </table>
         </div>
       </div>
 
-      {{-- EXPENSE DETAILS --}}
-      <div class="card" style="margin-bottom:0;">
+      {{-- EXPENSE BREAKDOWN & P&L --}}
+      <div class="card">
         <div class="ch">
-          <div class="ct"><i class="fas fa-minus-circle" style="color:var(--red);"></i> Expense Details</div>
+          <div class="ct"><i class="fas fa-arrow-up" style="color:var(--red);"></i> Expense Breakdown &amp; P&amp;L</div>
           <span style="font-size:12px;font-weight:700;color:var(--red);">₹{{ number_format($totalExpenses, 2) }}</span>
         </div>
         <div class="tw">
-          <table>
+          <table class="bs-table bs-compact-table">
             <thead>
-              <tr><th>Expense Category</th><th>Txns</th><th>Amount</th><th>% Share</th></tr>
+              <tr>
+                <th>Expense Category</th>
+                <th class="bs-num">Entries</th>
+                <th class="bs-num">Amount</th>
+              </tr>
             </thead>
             <tbody>
               @forelse($expenseByCategory as $row)
                 <tr>
                   <td><strong>{{ $row['category'] }}</strong></td>
-                  <td>{{ $row['count'] }}</td>
-                  <td style="color:var(--red);font-weight:600;">₹{{ number_format($row['total'], 2) }}</td>
-                  <td>{{ $totalExpenses > 0 ? number_format(($row['total'] / $totalExpenses) * 100, 1) : 0 }}%</td>
+                  <td class="bs-num">{{ $row['count'] }}</td>
+                  <td class="bs-num" style="color:var(--red);font-weight:600;">₹{{ number_format($row['total'], 2) }}</td>
                 </tr>
               @empty
-                <tr><td colspan="4" style="text-align:center;color:var(--text-dim);">No expenses recorded in this period.</td></tr>
+                <tr><td colspan="3" style="text-align:center;color:var(--text-dim);">No expenses recorded in this period.</td></tr>
               @endforelse
             </tbody>
             <tfoot>
-              <tr style="background:rgba(248,113,113,0.08);font-weight:700;">
+              <tr style="background:rgba(248,113,113,0.06);font-weight:700;">
                 <td>Total Expenses</td>
-                <td>{{ $expenseTxns->count() }}</td>
-                <td style="color:var(--red);">₹{{ number_format($totalExpenses, 2) }}</td>
-                <td>100%</td>
+                <td class="bs-num">{{ $expenseTxns->count() }}</td>
+                <td class="bs-num" style="color:var(--red);">₹{{ number_format($totalExpenses, 2) }}</td>
+              </tr>
+              <tr style="background:{{ $isProfit ? 'rgba(52,211,153,0.08)' : 'rgba(239,68,68,0.16)' }};font-weight:700;">
+                <td style="color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};{{ !$isProfit ? 'border-left:4px solid #ef4444;' : '' }}">
+                  {{ $isProfit ? 'Profit' : 'Loss' }}
+                  @if(!$isProfit)
+                    <span style="display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:10px;font-weight:700;background:#ef4444;color:#fff;margin-left:6px;">
+                      LOSS
+                    </span>
+                  @endif
+                </td>
+                <td class="bs-num" style="font-size:11px;color:var(--text-dim);">Net P&amp;L</td>
+                <td class="bs-num" style="color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};font-weight:700;">
+                  {{ $isProfit ? '+' : '-' }}₹{{ number_format(abs($netProfitLoss), 2) }}
+                </td>
               </tr>
             </tfoot>
           </table>
@@ -228,46 +268,100 @@
 
     </div>
 
-    {{-- PROFIT & LOSS STATEMENT --}}
+    {{-- TRANSACTION HISTORY (VISIBLE DIRECTLY BELOW BREAKDOWNS) --}}
     <div class="card">
-      <div class="ch">
-        <div class="ct"><i class="fas fa-file-invoice-dollar"></i> Profit &amp; Loss Statement ({{ \Carbon\Carbon::parse($dateFrom)->format('d M Y') }} — {{ \Carbon\Carbon::parse($dateTo)->format('d M Y') }})</div>
+      <div class="ch" style="flex-wrap:wrap;gap:8px;">
+        <div class="ct"><i class="fas fa-history"></i> Transaction History ({{ $transactions->count() }})</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+          <span id="bsPageInfo" style="font-size:12px;color:var(--text-dim);margin-right:4px;"></span>
+          <select id="bsFilterType" onchange="filterBsTable()" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;">
+            <option value="">All Types</option>
+            <option value="INCOME">Income</option>
+            <option value="EXPENSE">Expense</option>
+            <option value="TRANSFER">Transfer</option>
+          </select>
+          <select id="bsFilterBook" onchange="filterBsTable()" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;">
+            <option value="">All Books</option>
+            <option value="CASH">Cash</option>
+            <option value="BANK">Bank</option>
+          </select>
+          <input type="text" id="bsSearch" placeholder="Search description, party, ref..." oninput="filterBsTable()"
+                 style="padding:5px 10px;border-radius:6px;border:1px solid var(--border);font-size:12px;min-width:200px;">
+        </div>
       </div>
+
       <div class="tw">
-        <table>
+        <table id="bsTxnTable" style="min-width:980px;">
+          <thead>
+            <tr>
+              <th>TXN #</th>
+              <th>Date</th>
+              <th>Type</th>
+              <th>Category</th>
+              <th>Method</th>
+              <th>Reference / Receipt</th>
+              <th>Description</th>
+              <th class="bs-num">Amount</th>
+            </tr>
+          </thead>
           <tbody>
-            <tr>
-              <td>Scheme Fees</td>
-              <td style="text-align:right;font-weight:600;">₹{{ number_format($schemeFeesTotal, 2) }}</td>
-            </tr>
-            <tr>
-              <td>Other Fees</td>
-              <td style="text-align:right;font-weight:600;">₹{{ number_format($otherFeesTotal, 2) }}</td>
-            </tr>
-            <tr>
-              <td>Membership &amp; Monthly Fees</td>
-              <td style="text-align:right;font-weight:600;">₹{{ number_format($membershipTotal, 2) }}</td>
-            </tr>
-            <tr>
-              <td>Fundraising Contributions</td>
-              <td style="text-align:right;font-weight:600;">₹{{ number_format($fundraisingTotal, 2) }}</td>
-            </tr>
-            <tr style="background:rgba(52,211,153,0.08);font-weight:700;">
-              <td>Total Income (All Sources, incl. App Payments ₹{{ number_format($appPaymentsTotal, 2) }})</td>
-              <td style="text-align:right;color:var(--green);">₹{{ number_format($totalIncome, 2) }}</td>
-            </tr>
-            <tr style="background:rgba(248,113,113,0.08);font-weight:700;">
-              <td>Less: Total Expenses</td>
-              <td style="text-align:right;color:var(--red);">− ₹{{ number_format($totalExpenses, 2) }}</td>
-            </tr>
-            <tr style="font-size:14px;font-weight:700;background:var(--card);">
-              <td>{{ $isProfit ? 'Net Profit' : 'Net Loss' }}</td>
-              <td style="text-align:right;color:{{ $isProfit ? 'var(--green)' : 'var(--red)' }};">
-                {{ $isProfit ? '+' : '-' }}₹{{ number_format(abs($netProfitLoss), 2) }}
-              </td>
-            </tr>
+            @forelse($transactions as $t)
+              @php
+                $txnCode = match ($t->source_type) {
+                  'expense'              => 'EXP-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'scheme_fee_due'       => 'SF-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'monthly_fee_due'      => 'MF-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'other_fee_payment'    => 'OF-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'fundraising_donation' => 'FD-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'payment'              => 'PAY-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  'payment_transaction'  => 'APP-' . str_pad((string) $t->source_id, 6, '0', STR_PAD_LEFT),
+                  default                => 'MAN-' . str_pad((string) $t->id, 6, '0', STR_PAD_LEFT),
+                };
+              @endphp
+              <tr data-type="{{ $t->type }}" data-book="{{ $t->book_type }}"
+                  data-search="{{ strtolower($txnCode . ' ' . $t->description . ' ' . $t->category . ' ' . ($t->party_name ?? '') . ' ' . ($t->reference_number ?? '')) }}">
+                <td style="font-weight:600;font-family:monospace;font-size:11px;">{{ $txnCode }}</td>
+                <td>{{ $t->transaction_date?->format('d M Y') }}</td>
+                <td>
+                  @if($t->type === 'INCOME')
+                    <span class="badge" style="background:rgba(52,211,153,0.15);color:var(--green);">INCOME</span>
+                  @elseif($t->type === 'EXPENSE')
+                    <span class="badge" style="background:rgba(248,113,113,0.15);color:var(--red);">EXPENSE</span>
+                  @else
+                    <span class="badge" style="background:rgba(79,142,247,0.15);color:var(--accent-2);">TRANSFER</span>
+                  @endif
+                </td>
+                <td>{{ $t->category }}</td>
+                <td>{{ ucfirst(strtolower($t->payment_method ?? ($t->book_type === 'CASH' ? 'Cash' : 'Online'))) }}</td>
+                <td style="font-size:11px;color:var(--text-dim);">{{ $t->reference_number ?: '—' }}</td>
+                <td style="white-space:normal;min-width:220px;">
+                  {{ $t->description }}
+                  @if($t->party_name && $t->party_name !== '—')
+                    <span style="color:var(--text-dim);">— {{ $t->party_name }}</span>
+                  @endif
+                </td>
+                <td class="bs-num" style="font-weight:700;color:{{ $t->type === 'INCOME' ? 'var(--green)' : ($t->type === 'EXPENSE' ? 'var(--red)' : 'var(--accent-2)') }};">
+                  {{ $t->type === 'INCOME' ? '+' : ($t->type === 'EXPENSE' ? '-' : '⇄') }}₹{{ number_format($t->amount, 2) }}
+                </td>
+              </tr>
+            @empty
+              <tr><td colspan="8" style="text-align:center;color:var(--text-dim);">No transactions found for this date range.</td></tr>
+            @endforelse
           </tbody>
         </table>
+      </div>
+
+      <div id="bsPaginationBar" style="padding:12px 18px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;">
+        <div id="bsShowingText" style="font-size:12px;color:var(--text-dim);"></div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <select id="bsPerPage" onchange="bsCurrentPage=1;renderBsPagination();" style="padding:4px 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;">
+            <option value="15" selected>15 / page</option>
+            <option value="25">25 / page</option>
+            <option value="50">50 / page</option>
+            <option value="100">100 / page</option>
+          </select>
+          <div id="bsPageButtons" style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -368,162 +462,20 @@
     </div>
   </div>
 
-  {{-- ── TAB 4: ALL TRANSACTIONS HISTORY ── --}}
-  <div id="tabHistory" class="bs-tab-pane" style="display:none;">
-    <div class="card">
-      <div class="ch" style="flex-wrap:wrap;gap:8px;">
-        <div class="ct"><i class="fas fa-list"></i> Transaction History</div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <select id="bsFilterType" onchange="filterBsTable()" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;">
-            <option value="">All Types</option>
-            <option value="INCOME">Income</option>
-            <option value="EXPENSE">Expense</option>
-            <option value="TRANSFER">Transfer</option>
-          </select>
-          <select id="bsFilterBook" onchange="filterBsTable()" style="padding:5px 8px;border-radius:6px;border:1px solid var(--border);font-size:12px;">
-            <option value="">All Books</option>
-            <option value="CASH">Cash</option>
-            <option value="BANK">Bank</option>
-          </select>
-          <input type="text" id="bsSearch" placeholder="Search description, party, ref..." oninput="filterBsTable()"
-                 style="padding:5px 10px;border-radius:6px;border:1px solid var(--border);font-size:12px;min-width:200px;">
-        </div>
-      </div>
 
-      <div class="tw">
-        <table id="bsTxnTable" style="min-width:960px;">
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Type</th>
-              <th>Category</th>
-              <th>Description</th>
-              <th>Party</th>
-              <th>Book / Method</th>
-              <th>Source</th>
-              <th>Amount</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            @forelse($transactions as $t)
-              <tr data-type="{{ $t->type }}" data-book="{{ $t->book_type }}"
-                  data-search="{{ strtolower($t->description . ' ' . $t->category . ' ' . ($t->party_name ?? '') . ' ' . ($t->reference_number ?? '')) }}">
-                <td>{{ $t->transaction_date?->format('d M Y') }}</td>
-                <td>
-                  @if($t->type === 'INCOME')
-                    <span class="badge" style="background:rgba(52,211,153,0.15);color:var(--green);">INCOME</span>
-                  @elseif($t->type === 'EXPENSE')
-                    <span class="badge" style="background:rgba(248,113,113,0.15);color:var(--red);">EXPENSE</span>
-                  @else
-                    <span class="badge" style="background:rgba(79,142,247,0.15);color:var(--accent-2);">TRANSFER</span>
-                  @endif
-                </td>
-                <td>{{ $t->category }}</td>
-                <td>
-                  {{ $t->description }}
-                  @if($t->reference_number)
-                    <div style="font-size:10px;color:var(--text-dim);">Ref: {{ $t->reference_number }}</div>
-                  @endif
-                </td>
-                <td>{{ $t->party_name ?? '—' }}</td>
-                <td>{{ $t->book_type }} ({{ $t->payment_method ?? '—' }})</td>
-                <td>
-                  @if($t->is_manual)
-                    <span style="font-size:11px;color:var(--purple);font-weight:600;">Manual</span>
-                  @elseif($t->is_app_payment)
-                    <span style="font-size:11px;color:var(--accent-2);font-weight:600;">Mobile App</span>
-                  @else
-                    <span style="font-size:11px;color:var(--text-dim);">System</span>
-                  @endif
-                </td>
-                <td style="font-weight:700;color:{{ $t->type === 'INCOME' ? 'var(--green)' : ($t->type === 'EXPENSE' ? 'var(--red)' : 'var(--accent-2)') }};">
-                  {{ $t->type === 'INCOME' ? '+' : ($t->type === 'EXPENSE' ? '−' : '⇄') }}₹{{ number_format($t->amount, 2) }}
-                </td>
-                <td>
-                  @if($t->is_manual)
-                    <div style="display:flex;gap:6px;">
-                      <button type="button" class="btn bo bsm"
-                              onclick='openEditTxn(@json($t))' title="Edit">
-                        <i class="fas fa-edit"></i>
-                      </button>
-                      <form method="POST" action="{{ route('admin.balance-sheet.transactions.delete') }}"
-                            onsubmit="return confirm('Delete this manual transaction?')">
-                        @csrf
-                        @method('DELETE')
-                        <input type="hidden" name="id" value="{{ $t->id }}">
-                        <button type="submit" class="btn bo bsm" style="color:var(--red);" title="Delete">
-                          <i class="fas fa-trash"></i>
-                        </button>
-                      </form>
-                    </div>
-                  @else
-                    <span style="font-size:11px;color:var(--text-dim);">Synced</span>
-                  @endif
-                </td>
-              </tr>
-            @empty
-              <tr><td colspan="9" style="text-align:center;color:var(--text-dim);">No transactions found for this date range.</td></tr>
-            @endforelse
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
-  {{-- ── MODAL: SET OPENING BALANCE ── --}}
-  <div class="mo" id="openingBalanceM">
-    <div class="md">
-      <div class="mh">
-        <h3>Set Opening Balance</h3>
-        <button class="mc" onclick="cm('openingBalanceM')"><i class="fas fa-times"></i></button>
-      </div>
-      <form method="POST" action="{{ route('admin.balance-sheet.opening-balance') }}">
-        @csrf
-        <div class="fgrid">
-          <div class="fg s2">
-            <label>Period Name *</label>
-            <input type="text" name="name" required placeholder="e.g. December 2026 or FY 2026-27"
-                   value="{{ $period?->name ?? \Carbon\Carbon::parse($dateFrom)->format('F Y') }}">
-          </div>
-          <div class="fg">
-            <label>Start Date *</label>
-            <input type="date" name="start_date" required value="{{ $dateFrom }}">
-          </div>
-          <div class="fg">
-            <label>End Date *</label>
-            <input type="date" name="end_date" required value="{{ $dateTo }}">
-          </div>
-          <div class="fg">
-            <label>Opening Cash Balance (₹) *</label>
-            <input type="number" step="0.01" min="0" name="opening_cash" required value="{{ $openingCash }}">
-          </div>
-          <div class="fg">
-            <label>Opening Bank Balance (₹) *</label>
-            <input type="number" step="0.01" min="0" name="opening_bank" required value="{{ $openingBank }}">
-          </div>
-          <div class="fg s2">
-            <label>Notes</label>
-            <input type="text" name="notes" value="{{ $period?->notes ?? '' }}" placeholder="Optional remarks">
-          </div>
-        </div>
-        <div class="mf">
-          <button type="button" class="btn bo" onclick="cm('openingBalanceM')">Cancel</button>
-          <button type="submit" class="btn bp">Save Opening Balance</button>
-        </div>
-      </form>
-    </div>
-  </div>
 
   {{-- ── MODAL: DIRECT TRANSACTION ENTRY ── --}}
   <div class="mo" id="addTxnM">
     <div class="md">
       <div class="mh">
-        <h3>Direct Transaction Entry</h3>
-        <button class="mc" onclick="cm('addTxnM')"><i class="fas fa-times"></i></button>
+        <span class="mt2">Direct Transaction Entry</span>
+        <button type="button" class="mc3" onclick="cm('addTxnM')"><i class="fas fa-times"></i></button>
       </div>
       <form method="POST" action="{{ route('admin.balance-sheet.transactions.store') }}">
         @csrf
+        @if($unit)
+          <input type="hidden" name="unit_id" value="{{ $unit->id }}">
+        @endif
         <div class="fgrid">
           <div class="fg">
             <label>Transaction Type *</label>
@@ -586,9 +538,9 @@
             <input type="text" name="notes" placeholder="Optional remarks">
           </div>
         </div>
-        <div class="mf">
+        <div class="ff">
           <button type="button" class="btn bo" onclick="cm('addTxnM')">Cancel</button>
-          <button type="submit" class="btn bp">Save Transaction</button>
+          <button type="submit" class="btn bp"><i class="fas fa-save"></i> Save Transaction</button>
         </div>
       </form>
     </div>
@@ -598,8 +550,8 @@
   <div class="mo" id="editTxnM">
     <div class="md">
       <div class="mh">
-        <h3>Edit Manual Transaction</h3>
-        <button class="mc" onclick="cm('editTxnM')"><i class="fas fa-times"></i></button>
+        <span class="mt2">Edit Manual Transaction</span>
+        <button type="button" class="mc3" onclick="cm('editTxnM')"><i class="fas fa-times"></i></button>
       </div>
       <form method="POST" action="{{ route('admin.balance-sheet.transactions.update') }}">
         @csrf
@@ -666,9 +618,9 @@
             <input type="text" name="notes" id="editTxnNotes">
           </div>
         </div>
-        <div class="mf">
+        <div class="ff">
           <button type="button" class="btn bo" onclick="cm('editTxnM')">Cancel</button>
-          <button type="submit" class="btn bp">Update Transaction</button>
+          <button type="submit" class="btn bp"><i class="fas fa-save"></i> Update Transaction</button>
         </div>
       </form>
     </div>
@@ -737,21 +689,90 @@
     om('editTxnM');
   }
 
+  let bsCurrentPage = 1;
+
   function filterBsTable() {
+    bsCurrentPage = 1;
+    renderBsPagination();
+  }
+
+  function goToBsPage(page) {
+    bsCurrentPage = page;
+    renderBsPagination();
+  }
+
+  function renderBsPagination() {
     const type = document.getElementById('bsFilterType').value;
     const book = document.getElementById('bsFilterBook').value;
     const search = document.getElementById('bsSearch').value.toLowerCase().trim();
+    const perPage = parseInt(document.getElementById('bsPerPage').value, 10) || 15;
 
-    document.querySelectorAll('#bsTxnTable tbody tr[data-type]').forEach(tr => {
+    const allRows = Array.from(document.querySelectorAll('#bsTxnTable tbody tr[data-type]'));
+    const matchingRows = [];
+
+    allRows.forEach(tr => {
       const matchType = !type || tr.dataset.type === type;
       const matchBook = !book || tr.dataset.book === book;
       const matchSearch = !search || tr.dataset.search.includes(search);
-      tr.style.display = (matchType && matchBook && matchSearch) ? '' : 'none';
+      tr.style.display = 'none';
+      if (matchType && matchBook && matchSearch) {
+        matchingRows.push(tr);
+      }
     });
+
+    const total = matchingRows.length;
+    const totalPages = Math.max(1, Math.ceil(total / perPage));
+    if (bsCurrentPage > totalPages) bsCurrentPage = totalPages;
+    if (bsCurrentPage < 1) bsCurrentPage = 1;
+
+    const startIdx = (bsCurrentPage - 1) * perPage;
+    const endIdx = Math.min(startIdx + perPage, total);
+
+    for (let i = startIdx; i < endIdx; i++) {
+      matchingRows[i].style.display = '';
+    }
+
+    const pageInfo = document.getElementById('bsPageInfo');
+    const showingText = document.getElementById('bsShowingText');
+    const buttonsWrap = document.getElementById('bsPageButtons');
+
+    if (total === 0) {
+      pageInfo.textContent = 'Page 0 of 0';
+      showingText.textContent = 'Showing 0 transactions';
+      buttonsWrap.innerHTML = '';
+      return;
+    }
+
+    pageInfo.textContent = `Page ${bsCurrentPage} of ${totalPages}`;
+    showingText.textContent = `Showing ${startIdx + 1}–${endIdx} of ${total} transactions`;
+
+    let html = `<button type="button" class="btn bo bsm" ${bsCurrentPage === 1 ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : `onclick="goToBsPage(${bsCurrentPage - 1})"`}>Prev</button>`;
+
+    const pages = [];
+    for (let p = 1; p <= totalPages; p++) {
+      if (p === 1 || p === totalPages || Math.abs(p - bsCurrentPage) <= 1) {
+        pages.push(p);
+      } else if (pages[pages.length - 1] !== '...') {
+        pages.push('...');
+      }
+    }
+
+    pages.forEach(p => {
+      if (p === '...') {
+        html += `<span style="padding:0 4px;color:var(--text-dim);font-size:12px;">…</span>`;
+      } else {
+        const cls = p === bsCurrentPage ? 'bp' : 'bo';
+        html += `<button type="button" class="btn ${cls} bsm" onclick="goToBsPage(${p})">${p}</button>`;
+      }
+    });
+
+    html += `<button type="button" class="btn bo bsm" ${bsCurrentPage === totalPages ? 'disabled style="opacity:0.5;cursor:not-allowed;"' : `onclick="goToBsPage(${bsCurrentPage + 1})"`}>Next</button>`;
+    buttonsWrap.innerHTML = html;
   }
 
   document.addEventListener('DOMContentLoaded', () => {
     onTxnTypeChange('add');
+    renderBsPagination();
   });
 </script>
 @endsection

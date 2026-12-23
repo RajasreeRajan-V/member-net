@@ -1139,11 +1139,19 @@
      href="{{ route('admin.schemes') }}" onclick="closeSidebar()">
      <i class="fas fa-piggy-bank"></i>Schemes
    </a>
+      <a class="ni {{ request()->routeIs('admin.advertisements*') ? 'active' : '' }}"
+        href="{{ route('admin.advertisements') }}" onclick="closeSidebar()">
+        <i class="fas fa-bullhorn"></i>Advertisements
+      </a>
 
       <div class="ns">Analytics</div>
       <a class="ni {{ request()->routeIs('admin.balance-sheet*') ? 'active' : '' }}"
         href="{{ route('admin.balance-sheet') }}" onclick="closeSidebar()">
         <i class="fas fa-balance-scale"></i>Balance Sheet
+      </a>
+      <a class="ni {{ request()->routeIs('admin.audit-report*') ? 'active' : '' }}"
+        href="{{ route('admin.audit-report') }}" onclick="closeSidebar()">
+        <i class="fas fa-file-signature"></i>Audit Report
       </a>
       <a class="ni {{ request()->routeIs('admin.reports*') ? 'active' : '' }}"
         href="{{ route('admin.reports') }}" onclick="closeSidebar()">

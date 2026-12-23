@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\BalanceSheetPeriod;
 use App\Models\BalanceSheetTransaction;
+use App\Models\Unit;
 use App\Services\BalanceSheetService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Request;
@@ -16,17 +17,47 @@ class BalanceSheetController extends Controller
     }
 
     /**
-     * Display the Balance Sheet dashboard, Income/Expense breakdowns,
-     * P&L, Cash Book, Bank Book, and Transaction History.
+     * Display the Unit-wise Balance Sheets directory with an option
+     * to open the Overall Consolidated Balance Sheet.
      */
-    public function index(Request $request)
+    public function index()
+    {
+        $this->service->syncExistingTransactions();
+        $unitSummaries = $this->service->buildUnitSummaries();
+
+        return view('admin.balance-sheet-units', [
+            'unitSummaries' => $unitSummaries,
+            'overallIncome' => (float) BalanceSheetTransaction::where('type', 'INCOME')->sum('amount'),
+            'overallExpense' => (float) BalanceSheetTransaction::where('type', 'EXPENSE')->sum('amount'),
+            'overallCount'  => BalanceSheetTransaction::count(),
+        ]);
+    }
+
+    /**
+     * Display the Overall Consolidated Balance Sheet (all units combined).
+     */
+    public function overall(Request $request)
+    {
+        return $this->renderBalanceSheet($request, null);
+    }
+
+    /**
+     * Display a specific Unit's Balance Sheet.
+     */
+    public function unit(Request $request, Unit $unit)
+    {
+        return $this->renderBalanceSheet($request, $unit);
+    }
+
+    private function renderBalanceSheet(Request $request, ?Unit $unit)
     {
         $this->service->syncExistingTransactions();
 
         [$dateFrom, $dateTo, $period] = $this->resolveDateRange($request);
-        $report = $this->service->buildReport($dateFrom, $dateTo, $period);
+        $report = $this->service->buildReport($dateFrom, $dateTo, $period, $unit?->id);
 
         return view('admin.balance-sheet', array_merge($report, [
+            'unit'               => $unit,
             'periods'            => BalanceSheetPeriod::latest('start_date')->get(),
             'incomeCategories'   => BalanceSheetTransaction::INCOME_CATEGORIES,
             'expenseCategories'  => BalanceSheetTransaction::EXPENSE_CATEGORIES,
@@ -88,12 +119,13 @@ class BalanceSheetController extends Controller
     public function storeTransaction(Request $request)
     {
         $validated = $request->validate([
+            'unit_id'            => 'nullable|exists:units,id',
             'transaction_date'   => 'required|date',
             'type'               => 'required|in:INCOME,EXPENSE,TRANSFER',
             'category'           => 'required|string|max:100',
             'description'        => 'required|string|max:255',
             'amount'             => 'required|numeric|min:0.01|max:9999999999.99',
-            'book_type'          => 'required|in:CASH,BANK',
+            'book_type'          => 'required_unless:type,TRANSFER|nullable|in:CASH,BANK',
             'transfer_direction' => 'required_if:type,TRANSFER|nullable|in:CASH_TO_BANK,BANK_TO_CASH',
             'payment_method'     => 'nullable|string|max:50',
             'reference_number'   => 'nullable|string|max:150',
@@ -109,6 +141,7 @@ class BalanceSheetController extends Controller
             ?: ($bookType === 'CASH' ? 'CASH' : 'BANK_TRANSFER');
 
         BalanceSheetTransaction::create([
+            'unit_id'            => $validated['unit_id'] ?? null,
             'transaction_date'   => $validated['transaction_date'],
             'type'               => $validated['type'],
             'category'           => $validated['category'],
@@ -142,7 +175,7 @@ class BalanceSheetController extends Controller
             'category'           => 'required|string|max:100',
             'description'        => 'required|string|max:255',
             'amount'             => 'required|numeric|min:0.01|max:9999999999.99',
-            'book_type'          => 'required|in:CASH,BANK',
+            'book_type'          => 'required_unless:type,TRANSFER|nullable|in:CASH,BANK',
             'transfer_direction' => 'required_if:type,TRANSFER|nullable|in:CASH_TO_BANK,BANK_TO_CASH',
             'payment_method'     => 'nullable|string|max:50',
             'reference_number'   => 'nullable|string|max:150',
@@ -201,9 +234,12 @@ class BalanceSheetController extends Controller
     {
         $this->service->syncExistingTransactions();
         [$dateFrom, $dateTo, $period] = $this->resolveDateRange($request);
-        $report = $this->service->buildReport($dateFrom, $dateTo, $period);
+        $unit = $request->filled('unit_id') ? Unit::find($request->unit_id) : null;
+        $report = $this->service->buildReport($dateFrom, $dateTo, $period, $unit?->id);
 
-        $filename = 'balance-sheet-' . $dateFrom . '-to-' . $dateTo . '.csv';
+        $prefix = $unit ? 'balance-sheet-' . \Illuminate\Support\Str::slug($unit->name) : 'balance-sheet-overall';
+        $rangeLabel = ($dateFrom ?: 'all') . '-to-' . ($dateTo ?: 'all');
+        $filename = $prefix . '-' . $rangeLabel . '.csv';
 
         return response()->streamDownload(function () use ($report) {
             $out = fopen('php://output', 'w');
@@ -264,12 +300,15 @@ class BalanceSheetController extends Controller
     {
         $this->service->syncExistingTransactions();
         [$dateFrom, $dateTo, $period] = $this->resolveDateRange($request);
-        $report = $this->service->buildReport($dateFrom, $dateTo, $period);
+        $unit = $request->filled('unit_id') ? Unit::find($request->unit_id) : null;
+        $report = $this->service->buildReport($dateFrom, $dateTo, $period, $unit?->id);
 
-        $pdf = Pdf::loadView('admin.balance-sheet-pdf', $report)
+        $pdf = Pdf::loadView('admin.balance-sheet-pdf', array_merge($report, ['unit' => $unit]))
             ->setPaper('a4', 'portrait');
 
-        return $pdf->download('balance-sheet-' . $dateFrom . '-to-' . $dateTo . '.pdf');
+        $prefix = $unit ? 'balance-sheet-' . \Illuminate\Support\Str::slug($unit->name) : 'balance-sheet-overall';
+        $rangeLabel = ($dateFrom ?: 'all') . '-to-' . ($dateTo ?: 'all');
+        return $pdf->download($prefix . '-' . $rangeLabel . '.pdf');
     }
 
     /**
@@ -287,10 +326,10 @@ class BalanceSheetController extends Controller
             $dateFrom = $period->start_date->toDateString();
             $dateTo   = $period->end_date->toDateString();
         } else {
-            $dateFrom = $request->input('date_from', now()->startOfMonth()->toDateString());
-            $dateTo   = $request->input('date_to', now()->endOfMonth()->toDateString());
+            $dateFrom = $request->input('date_from') ?: null;
+            $dateTo   = $request->input('date_to') ?: null;
 
-            if ($dateFrom > $dateTo) {
+            if ($dateFrom && $dateTo && $dateFrom > $dateTo) {
                 [$dateFrom, $dateTo] = [$dateTo, $dateFrom];
             }
         }
